@@ -156,6 +156,44 @@ function doPost(e) {
       }
     }
 
+    // Publica (ANYONE_WITH_LINK) las imágenes del catálogo ya existentes en
+    // Drive: la app no puede cargarlas sin cuenta de Google si son privadas.
+    // Solo actúa sobre IDs que ya estén en la hoja 'productos'.
+    if (action === "MAKE_PRODUCT_IMAGES_PUBLIC") {
+      try {
+        const prodSheet = ss.getSheetByName('productos');
+        if (!prodSheet) {
+          return createJsonResponse({ success: false, message: "Hoja 'productos' no encontrada" });
+        }
+        const values = prodSheet.getDataRange().getValues();
+        const headers = values[0].map(h => String(h).toLowerCase().trim());
+        const imgIdx = headers.indexOf('imagen');
+        if (imgIdx < 0) {
+          return createJsonResponse({ success: false, message: "Columna 'imagen' no encontrada" });
+        }
+        let total = 0;
+        let ok = 0;
+        const errors = [];
+        const seen = {};
+        for (let r = 1; r < values.length; r++) {
+          const u = String(values[r][imgIdx] || '');
+          const m = u.match(/[?&]id=([a-zA-Z0-9_-]+)/) || u.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) || u.match(/googleusercontent\.com\/d\/([a-zA-Z0-9_-]+)/);
+          if (!m || seen[m[1]]) continue;
+          seen[m[1]] = true;
+          total++;
+          try {
+            DriveApp.getFileById(m[1]).setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+            ok++;
+          } catch (e) {
+            errors.push({ id: m[1], error: String(e.message || e) });
+          }
+        }
+        return createJsonResponse({ success: true, message: "Imagenes de productos publicadas", total: total, ok: ok, failed: errors.length, errors: errors.slice(0, 10) });
+      } catch (err) {
+        return createJsonResponse({ success: false, message: String(err.message || err) });
+      }
+    }
+
     if (action === "UPLOAD_IMAGE") {
       try {
         const base64Data = body.base64Data || body.data;
@@ -351,17 +389,36 @@ function doPost(e) {
       }
     }
 
+    if (action === "DELETE_MANY") {
+      const normIdMany_ = function(v) { var s = String(v).trim().toLowerCase(); return s.replace(/\.0+$/, ''); };
+      const idFieldMany = (body.idField || "ID_Pedido").toLowerCase().trim();
+      const idColMany = lowerHeaders.indexOf(idFieldMany);
+      if (idColMany === -1) return createJsonResponse({ success: false, message: "Columna de ID no encontrada" });
+      const wantedMany = {};
+      ((body.data && body.data.ids) || body.ids || []).forEach(function(x) { wantedMany[normIdMany_(x)] = true; });
+      const lastRowMany = getSafeLastRow(sheet);
+      if (lastRowMany < 2) return createJsonResponse({ success: true, deleted: 0, message: "Eliminados 0 registros" });
+      const valsMany = sheet.getRange(2, idColMany + 1, lastRowMany - 1, 1).getValues();
+      const toDeleteMany = [];
+      for (let i = 0; i < valsMany.length; i++) {
+        if (wantedMany[normIdMany_(valsMany[i][0])]) toDeleteMany.push(i + 2);
+      }
+      toDeleteMany.sort(function(a, b) { return b - a; }).forEach(function(r) { sheet.deleteRow(r); });
+      return createJsonResponse({ success: true, deleted: toDeleteMany.length, message: "Eliminados " + toDeleteMany.length + " registros" });
+    }
+
     if (action === "DELETE") {
       const idField = (body.idField || "id").toLowerCase().trim();
       const idToFind = data[body.idField] || data.id || data.ID;
       const lastRow = getSafeLastRow(sheet);
       const idCol = lowerHeaders.indexOf(idField);
-      
+
       if (idCol !== -1 && lastRow >= 2) {
         const vals = sheet.getRange(2, idCol + 1, lastRow - 1, 1).getValues();
-        const idToFindStr = String(idToFind).trim().toLowerCase();
+        const normId_ = function(v) { var s = String(v).trim().toLowerCase(); return s.replace(/\.0+$/, ''); };
+        const idToFindStr = normId_(idToFind);
         for (let i = 0; i < vals.length; i++) {
-          if (String(vals[i][0]).trim().toLowerCase() === idToFindStr) {
+          if (normId_(vals[i][0]) === idToFindStr) {
             sheet.deleteRow(i + 2);
             return createJsonResponse({ success: true, message: "Eliminado correctamente" });
           }
@@ -622,6 +679,21 @@ function notifyOrderStatusChange_(ss, orderData, oldEstado, sheetName) {
   }
   if (!clientData) return;
 
+  // Aviso de cliente solo a clientes: si el pedido lo hizo una cuenta
+  // del negocio (admin/staff), no enviar "tu pedido..." a ese token.
+  var uRoleCol = uLower.indexOf('usertype');
+  if (uRoleCol === -1) uRoleCol = uLower.indexOf('rol');
+  if (uRoleCol === -1) uRoleCol = uLower.indexOf('role');
+  if (uRoleCol === -1) uRoleCol = uLower.indexOf('tipo');
+  if (uRoleCol !== -1) {
+    var clientRole = String(clientData[uRoleCol] || '').trim().toLowerCase();
+    var staffRoles = ['admin', 'owner', 'staff', 'mesero', 'cocina', 'delivery', 'repartidor', 'employee', 'empleado'];
+    if (staffRoles.indexOf(clientRole) !== -1) {
+      console.log('[GAS_Client] Pedido de cuenta staff (' + clientRole + '), se omite aviso al cliente.');
+      return;
+    }
+  }
+
   var clientToken = String(clientData[uPushCol] || '').trim();
   if (!clientToken) {
     console.log('[GAS_Client] Usuario ' + clientId + ' no tiene PushToken, se omite.');
@@ -807,9 +879,166 @@ function generateRealPDF(o) {
   const blob = HtmlService.createHtmlOutput(html).getBlob().getAs('application/pdf');
   blob.setName("Invoice_" + orderId + ".pdf");
   
-  return createJsonResponse({ 
-    success: true, 
+  return createJsonResponse({
+    success: true,
     pdfBase64: Utilities.base64Encode(blob.getBytes()),
     orderId: orderId
+  });
+}
+
+/**
+ * ─── Tratos abandonados (servidor) ───────────────────────────────────
+ * Si el cliente pierde el pedido (app cerrada/reinicio sin reanudar), la
+ * propuesta ORD-… queda en Propuesta/Aceptado y el rider espera para
+ * siempre. Este trigger corre cada 5 minutos AUNQUE ningun app este
+ * abierto: vencido el plazo (15 min desde la creacion, sufijo base36
+ * del ID), archiva el trato en Tratos (cancelado si ya habia aceptado,
+ * vencido si nunca respondio), notifica al rider y borra la propuesta
+ * de Pedidos. Solo propuestas ORD-…: un PED formal nunca se toca.
+ * Instalar UNA vez desde el editor: ejecutar crearTriggerTratosAbandonados_().
+ */
+var TRATO_ABANDONO_TTL_MS_ = 15 * 60 * 1000;
+
+function crearTriggerTratosAbandonados_() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'cancelarTratosAbandonados_') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('cancelarTratosAbandonados_').timeBased().everyMinutes(5).create();
+  return 'Trigger creado: cancelarTratosAbandonados_ cada 5 minutos';
+}
+
+function _edadPropuestaMs_(idPedido, fechaVal, entradaVal) {
+  var now = Date.now();
+  var m = String(idPedido || '').trim().match(/^ORD-([0-9A-Za-z]+)$/i);
+  if (m) {
+    var ms = parseInt(m[1], 36);
+    if (!isNaN(ms) && ms > 946684800000 && ms < now + 5 * 60 * 1000) return now - ms;
+  }
+  var d = null;
+  if (fechaVal instanceof Date && entradaVal instanceof Date) {
+    d = new Date(fechaVal.getFullYear(), fechaVal.getMonth(), fechaVal.getDate(),
+      entradaVal.getHours(), entradaVal.getMinutes(), entradaVal.getSeconds());
+  } else {
+    var f = String(fechaVal || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (f) {
+      var hh = 0, mm = 0, ss = 0;
+      var h = String(entradaVal || '').match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap]\.?m\.?)?$/i);
+      if (h) {
+        hh = parseInt(h[1], 10); mm = parseInt(h[2], 10); ss = parseInt(h[3] || '0', 10);
+        var mer = String(h[4] || '').toLowerCase();
+        if (mer.indexOf('p') === 0 && hh < 12) hh += 12;
+        if (mer.indexOf('a') === 0 && hh === 12) hh = 0;
+      }
+      d = new Date(parseInt(f[3], 10), parseInt(f[2], 10) - 1, parseInt(f[1], 10), hh, mm, ss);
+    }
+  }
+  return d && !isNaN(d.getTime()) && d.getTime() < now + 5 * 60 * 1000 ? now - d.getTime() : null;
+}
+
+function _archivarTratoServidor_(ss, pedRow, idPedido, finalEstado) {
+  var tratos = ss.getSheetByName('Tratos') || ss.insertSheet('Tratos');
+  var headers = tratos.getRange(1, 1, 1, Math.max(1, tratos.getLastColumn())).getValues()[0]
+    .map(function (h) { return String(h || ''); });
+  var lower = headers.map(function (h) { return h.toLowerCase().trim(); });
+  var idPedCol = lower.indexOf('id_pedido');
+  var idTratoCol = lower.indexOf('id_trato');
+  var estadoCol = lower.indexOf('estado');
+  var pedLower = {};
+  Object.keys(pedRow || {}).forEach(function (k) { pedLower[String(k).toLowerCase().trim()] = pedRow[k]; });
+  var values = headers.map(function (h) {
+    var v = pedLower[String(h).toLowerCase().trim()];
+    return v === undefined || v === null ? '' : v;
+  });
+  if (estadoCol !== -1) values[estadoCol] = finalEstado;
+  if (idPedCol !== -1) values[idPedCol] = idPedido;
+  if (idTratoCol !== -1) values[idTratoCol] = idPedido;
+
+  var existingRow = -1;
+  var lastRow = tratos.getLastRow();
+  if (lastRow >= 2) {
+    var vals = tratos.getRange(2, 1, lastRow - 1, headers.length).getValues();
+    for (var i = 0; i < vals.length; i++) {
+      var cellPed = idPedCol !== -1 ? String(vals[i][idPedCol] || '') : '';
+      var cellTrato = idTratoCol !== -1 ? String(vals[i][idTratoCol] || '') : '';
+      if (cellPed.split('.')[0].trim() === idPedido || cellTrato.split('.')[0].trim() === idPedido) { existingRow = i + 2; break; }
+    }
+  }
+  if (existingRow !== -1) tratos.getRange(existingRow, 1, 1, headers.length).setValues([values]);
+  else tratos.appendRow(values);
+}
+
+/**
+ * Espejo Supabase: la tabla pedidos vive primaria en Supabase, asi que
+ * el trigger tambien borra la propuesta alli y actualiza/inserta el
+ * trato. Requiere Script Properties SUPABASE_URL y SUPABASE_ANON_KEY
+ * (accion SET_PROPERTY existente). Si faltan, solo limpia GAS y el
+ * watchdog de la app termina el resto al abrir el rider.
+ */
+function _limpiarSupabasePropuesta_(pedRow, idPedido, finalEstado) {
+  var props = PropertiesService.getScriptProperties();
+  var url = props.getProperty('SUPABASE_URL');
+  var key = props.getProperty('SUPABASE_ANON_KEY') || props.getProperty('SUPABASE_KEY');
+  if (!url || !key) { console.warn('[TratosAbandonados] SUPABASE_URL/KEY no configuradas; se omite espejo'); return; }
+  var headers = { 'apikey': key, 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' };
+  var del = UrlFetchApp.fetch(url.replace(/\/$/, '') + '/rest/v1/pedidos?id_pedido=eq.' + encodeURIComponent(idPedido),
+    { method: 'delete', headers: headers, muteHttpExceptions: true });
+  if (del.getResponseCode() >= 400) console.warn('[TratosAbandonados] DELETE Supabase ' + idPedido + ' -> ' + del.getResponseCode());
+
+  var patch = UrlFetchApp.fetch(url.replace(/\/$/, '') + '/rest/v1/tratos?id_pedido=eq.' + encodeURIComponent(idPedido),
+    { method: 'patch', headers: Object.assign({}, headers, { 'Prefer': 'return=representation' }),
+      payload: JSON.stringify({ estado: finalEstado }), muteHttpExceptions: true });
+  var patched = [];
+  try { patched = JSON.parse(patch.getContentText() || '[]'); } catch (e) { patched = []; }
+  if (!Array.isArray(patched) || patched.length === 0) {
+    var lower = {};
+    Object.keys(pedRow || {}).forEach(function (k) { lower[String(k).toLowerCase().trim().replace(/\?/g, '')] = pedRow[k]; });
+    var payload = {
+      id_pedido: idPedido, id_trato: idPedido, estado: finalEstado, id_pedido_formal: '',
+      id_rider: lower.id_rider || '', cliente: lower.cliente || '', email: lower.email || '',
+      total: lower.total || 0, fecha: String(lower.fecha || ''), entrada: String(lower.entrada || ''),
+      tipo: lower.tipo || '', direccion: lower.direccion || '', metodo: lower.metodo || lower.método || '',
+      notas: lower.notas || '', id_usuario: lower.id_usuario || ''
+    };
+    var ins = UrlFetchApp.fetch(url.replace(/\/$/, '') + '/rest/v1/tratos',
+      { method: 'post', headers: Object.assign({}, headers, { 'Prefer': 'return=minimal,resolution=merge-duplicates' }),
+        payload: JSON.stringify(payload), muteHttpExceptions: true });
+    if (ins.getResponseCode() >= 400) console.warn('[TratosAbandonados] INSERT trato Supabase ' + idPedido + ' -> ' + ins.getResponseCode() + ' ' + ins.getContentText());
+  }
+}
+
+function cancelarTratosAbandonados_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var pedSheet = ss.getSheetByName('Pedidos');
+  if (!pedSheet) return;
+  var pedidos = resolveSheetData('Pedidos');
+  var candidatas = [];
+  pedidos.forEach(function (row, idx) {
+    var id = String(row.ID_Pedido || row.id_pedido || '').trim();
+    if (!/^ORD-/i.test(id)) return;
+    var st = String(row.Estado || row.estado || '').toLowerCase().trim();
+    if (st !== 'propuesta' && st !== 'proposal' && st !== 'aceptado' && st !== 'accepted') return;
+    var age = _edadPropuestaMs_(id, row.Fecha || row.fecha, row.Entrada || row.entrada);
+    if (age == null || age <= TRATO_ABANDONO_TTL_MS_) return;
+    candidatas.push({ row: row, rowNum: idx + 2, id: id.split('.')[0].trim(), st: st });
+  });
+  // De atras hacia adelante: deleteRow desplaza las filas siguientes.
+  candidatas.sort(function (a, b) { return b.rowNum - a.rowNum; });
+  candidatas.forEach(function (c) {
+    try {
+      var finalEstado = (c.st === 'aceptado' || c.st === 'accepted') ? 'cancelado' : 'vencido';
+      _archivarTratoServidor_(ss, c.row, c.id, finalEstado);
+      try {
+        var copia = {};
+        Object.keys(c.row).forEach(function (k) { copia[k] = c.row[k]; });
+        copia.estado = 'cancelled';
+        copia.ID_Pedido = c.id;
+        notifyOrderStatusChange_(ss, copia, c.st, 'Pedidos');
+      } catch (e) { console.warn('[TratosAbandonados] notificacion fallo: ' + e.message); }
+      pedSheet.deleteRow(c.rowNum);
+      try { _limpiarSupabasePropuesta_(c.row, c.id, finalEstado); } catch (e) { console.warn('[TratosAbandonados] espejo Supabase fallo: ' + e.message); }
+      console.log('[TratosAbandonados] ' + c.id + ' archivado como ' + finalEstado + ' y removido de Pedidos');
+    } catch (e) {
+      console.error('[TratosAbandonados] fallo con ' + c.id + ': ' + e.message);
+    }
   });
 }
