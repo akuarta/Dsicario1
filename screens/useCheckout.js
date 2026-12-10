@@ -11,9 +11,12 @@ import {
   uploadVoucherImage,
   updateOrderStatus, 
   fetchOrderStatus, 
-  updateOrderFinalDetails 
+  updateOrderFinalDetails,
+  deleteOrder,
+  archiveTrato
 } from '../utils/api';
 import { notifyRider } from '../utils/notifications';
+import { saveCheckoutSession, loadCheckoutSession, clearCheckoutSession, isSessionExpired, ownerMatches } from '../utils/checkoutSession';
 import { NotificationService } from '../utils/notificationService';
 import { CONFIG } from '../constants/Config';
 import { getRouteDetails } from '../utils/api';
@@ -22,8 +25,9 @@ import { generateInvoice } from '../utils/invoiceService';
 
 export function useCheckout({ navigation, route }) {
   const params = route.params || {};
-  const cart = params.cart || [];
-  const totalCost = params.totalCost || 0;
+  const [sessionCart, setSessionCart] = useState(null);
+  const cart = (params.cart && params.cart.length > 0) ? params.cart : (sessionCart || []);
+  const totalCost = params.totalCost || cart.reduce((sum, item) => sum + (parseFloat(item.precio) || 0) * (parseFloat(item.quantity) || 0), 0);
   const paymentTypeProps = params.paymentTypeProps || 'Efectivo';
   const orderNoteProps = params.orderNoteProps || '';
   const orderNumber = params.orderId || params.orderNumber || `ORD-${Date.now()}`;
@@ -114,6 +118,8 @@ export function useCheckout({ navigation, route }) {
   const pollTimerRef = useRef(null);
   const selectedRiderRef = useRef(null);
   const currentOrderIdRef = useRef(currentOrderId);
+  const proposalIdsRef = useRef(null);
+  const paymentMadeRef = useRef(false);
   const pulseAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
@@ -206,6 +212,21 @@ export function useCheckout({ navigation, route }) {
 
   const isCashPayment = paymentType.toLowerCase().includes('efectivo') || paymentType === 'cash';
   const devuelta = isCashPayment ? Math.max(0, convertedAmountReceived - finalTotal) : 0;
+
+  // Persiste la negociación en el aparato solo despues de que el
+  // servidor confirmo la propuesta: si la app se cierra o reinicia,
+  // al reabrir el checkout se reanuda la misma propuesta.
+  const persistCheckoutSession = (step, internalId, externalId, riderObj) => {
+    if (!internalId) return;
+    saveCheckoutSession({
+      step, internalId, externalId: externalId || internalId,
+      rider: riderObj || selectedRiderRef.current || null,
+      riderId: riderObj?.id_delivery || selectedRiderRef.current?.id_delivery || '',
+      cart, finalTotal, deliveryType, deliveryAddress,
+      selectedLocation: selectedLocation || null,
+      paymentType, orderNote, userId: userId || '', email: email || '',
+    });
+  };
   const isAmountInsufficient = !waiterActiveSession && isCashPayment && convertedAmountReceived < finalTotal;
 
   const cycleCurrency = () => {
@@ -261,10 +282,21 @@ export function useCheckout({ navigation, route }) {
         
         if (estado === 'accepted' || estado === 'ready' || estado === 'on_the_way') {
           stopWaiting();
+          // Rider acepto: queda esperando el pago/confirmacion. Persistir
+          // antes de soltar los IDs (merge minimo: conserva carrito/datos).
+          saveCheckoutSession({
+            step: 'awaiting_payment',
+            internalId: currentOrderIdRef.current,
+            externalId: proposalIdsRef.current?.external || currentOrderIdRef.current,
+            rider: selectedRiderRef.current || null,
+            riderId: selectedRiderRef.current?.id_delivery || '',
+          });
+          proposalIdsRef.current = null;
           setRiderConfirmed(true);
           console.log('[Checkout] Rider aceptó');
         } else if (estado === 'rejected' || estado === 'rechazado' || estado === 'cancelled') {
           stopWaiting();
+          clearCheckoutSession();
           setSelectedRider(null);
           setRiderModalVisible(false);
           console.log('[Checkout] Rider rechazó');
@@ -284,7 +316,18 @@ export function useCheckout({ navigation, route }) {
       setSelectedRider(null);
       setRiderModalVisible(false);
       console.log('[Checkout] Sin respuesta del rider');
-      updateOrderStatus(oid, 'pending', { ID_Rider: '' }, true).catch(() => {});
+      if (paymentMadeRef.current) {
+        updateOrderStatus(oid, 'pending', { ID_Rider: '' }, true).catch(() => {});
+      } else {
+        // Sin pago confirmado no se concreta: el trato vencido se archiva
+        // en Tratos (con su ID) y sale de Pedidos.
+        void (async () => {
+          await archiveTrato(oid, 'vencido');
+          await deleteOrder(oid).catch(() => {});
+          clearCheckoutSession();
+        })();
+        proposalIdsRef.current = null;
+      }
       if (Platform.OS === 'web') {
         showAlert('No aceptado', 'El repartidor no respondió a tiempo.');
       } else {
@@ -294,11 +337,69 @@ export function useCheckout({ navigation, route }) {
     }, 25000);
   }, [stopWaiting, pulseAnim]);
 
+  // Reanudar la negociación tras cierre/reinicio de la app. La sesión
+  // local solo se restaura si el servidor confirma que la propuesta
+  // sigue viva; sin respuesta del servidor no se toca nada. Si venció
+  // el plazo, se archiva en Tratos y sale de Pedidos (el rider deja de
+  // esperar) en vez de quedar esperando para siempre.
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (restoredRef.current) return;
+    if (!userId && !email) return;
+    restoredRef.current = true;
+    (async () => {
+      const s = await loadCheckoutSession();
+      if (!s?.internalId) return;
+      if (!ownerMatches(s, userId, email)) { await clearCheckoutSession(); return; }
+      const st = (await fetchOrderStatus(s.internalId) || '').toLowerCase();
+      if (isSessionExpired(s)) {
+        // Solo propuestas temporales ORD-…: jamas tocar un PED formal.
+        const isTempProposal = /^ORD-/i.test(String(s.internalId || ''));
+        if (st && isTempProposal && !['delivered', 'completed', 'paid'].includes(st)) {
+          await archiveTrato(s.internalId, s.step === 'waiting_rider' ? 'vencido' : 'cancelado');
+          await deleteOrder(s.internalId).catch(() => {});
+        }
+        await clearCheckoutSession();
+        if (Platform.OS === 'web') showAlert('Pedido expirado', 'Tu pedido en curso expiró y fue cancelado.');
+        return;
+      }
+      if (!st || ['cancelled', 'rejected', 'delivered', 'completed', 'paid'].includes(st)) return;
+      proposalIdsRef.current = { internal: s.internalId, external: s.externalId || s.internalId };
+      currentOrderIdRef.current = s.internalId;
+      setCurrentOrderId(s.internalId);
+      if (s.cart?.length) setSessionCart(s.cart);
+      if (s.deliveryType) setDeliveryTypeState(s.deliveryType);
+      if (s.deliveryAddress) setDeliveryAddress(s.deliveryAddress);
+      if (s.selectedLocation) setSelectedLocation(s.selectedLocation);
+      if (s.paymentType) setPaymentType(s.paymentType);
+      if (s.orderNote) setOrderNote(s.orderNote);
+      const riderObj = s.rider || (s.riderId ? { id_delivery: s.riderId } : null);
+      if (riderObj) { setSelectedRider(riderObj); selectedRiderRef.current = riderObj; }
+      if (st === 'accepted' || st === 'ready' || st === 'on_the_way' || s.step === 'awaiting_payment') {
+        setRiderConfirmed(true);
+      } else if (riderObj) {
+        startWaitingCycle(s.internalId, riderObj);
+      } else {
+        setRiderConfirmed(true);
+      }
+    })().catch(e => console.warn('[CheckoutSession] restore fallo:', e?.message || e));
+  }, [userId, email, startWaitingCycle]);
+
   const handleCancelWaitingRider = useCallback(() => {
     stopWaiting();
     setSelectedRider(null);
     if (currentOrderIdRef.current) {
-      updateOrderStatus(currentOrderIdRef.current, 'pending', { ID_Rider: '' }, true).catch(() => {});
+      if (paymentMadeRef.current) {
+        updateOrderStatus(currentOrderIdRef.current, 'pending', { ID_Rider: '' }, true).catch(() => {});
+      } else {
+        const cancelId = currentOrderIdRef.current;
+        void (async () => {
+          await archiveTrato(cancelId, 'cancelado');
+          await deleteOrder(cancelId).catch(() => {});
+          clearCheckoutSession();
+        })();
+        proposalIdsRef.current = null;
+      }
     }
   }, [stopWaiting]);
 
@@ -313,12 +414,30 @@ export function useCheckout({ navigation, route }) {
       }
 
       const isBusinessClosed = businessInfo?.closed === true;
-      const oid = `ORD-${Date.now().toString(36).toUpperCase()}`;
-      
+      let oid = `ORD-${Date.now().toString(36).toUpperCase()}`;
+      let reuseInternalId = '';
+
+      // Reintento sin concretar: reutilizar la misma propuesta (mismo
+      // numero de pedido) en vez de crear otro. Solo se acuña uno
+      // nuevo cuando el anterior ya fue aceptado/cerrado.
+      if (proposalIdsRef.current?.internal) {
+        try {
+          const prevStatus = (await fetchOrderStatus(proposalIdsRef.current.internal) || '').toLowerCase();
+          const isConcretized = ['accepted', 'ready', 'on_the_way', 'delivered', 'completed', 'paid'].includes(prevStatus);
+          if (!isConcretized) {
+            oid = proposalIdsRef.current.external || oid;
+            reuseInternalId = proposalIdsRef.current.internal;
+          } else {
+            proposalIdsRef.current = null;
+          }
+        } catch (e) {}
+      }
+
       setSelectedRider(rider);
 
       const orderData = {
         ID_Pedido: oid,
+        internalId: reuseInternalId || oid,
         userId: userId || '',
         Cliente: username || 'Cliente App',
         Email: email || '',
@@ -349,10 +468,12 @@ export function useCheckout({ navigation, route }) {
 
       const saveRes = await saveOrder(orderData);
       const finalOrderId = saveRes.internalId || oid;
-      
+
       setCurrentOrderId(finalOrderId);
+      proposalIdsRef.current = { internal: finalOrderId, external: saveRes.externalId || oid };
 
       if (rider && !isBusinessClosed) {
+        persistCheckoutSession('waiting_rider', finalOrderId, saveRes.externalId || oid, rider);
         setRiderModalVisible(false);
         startWaitingCycle(finalOrderId, rider);
         notifyRider(rider, { 
@@ -364,6 +485,7 @@ export function useCheckout({ navigation, route }) {
         });
         currentOrderIdRef.current = finalOrderId;
       } else {
+        persistCheckoutSession('awaiting_payment', finalOrderId, saveRes.externalId || oid, null);
         setRiderConfirmed(true);
         setRiderModalVisible(false);
       }
@@ -380,21 +502,67 @@ export function useCheckout({ navigation, route }) {
       setIsProcessing(true);
 
       if (riderConfirmed && currentOrderId) {
-        if (paymentType.toLowerCase().includes('transf')) {
-          if (!voucherImage && (!paymentReference || !paymentReference.trim())) {
-            console.warn('[Checkout] Falta comprobante de transferencia');
+        const isCashF = paymentType.toLowerCase().includes('efectivo') || paymentType === 'cash';
+        const isTransfF = paymentType.toLowerCase().includes('transf');
+        if (isTransfF && !voucherImage && (!paymentReference || !paymentReference.trim())) {
+          console.warn('[Checkout] Falta comprobante de transferencia');
+          setIsProcessing(false);
+          return;
+        }
+
+        // Formalizar: rider acepto y pago/comprobante en mano. Recien
+        // ahora se genera el numero formal (PED) y la propuesta
+        // temporal (ORD-...) se borra; antes no hay pedido concretado
+        // ni entra al servicio de mesa/cocina como pedido formal.
+        let formalOrderId = currentOrderId;
+        if (proposalIdsRef.current?.internal) {
+          const formalRes = await saveOrder({
+            ID_Pedido: proposalIdsRef.current.external || currentOrderId,
+            userId: userId || '',
+            Cliente: username || 'Cliente App',
+            Email: email || '',
+            items: cart,
+            Total: finalTotal,
+            Envio: costoEnvioCalculado,
+            Estado: 'Pendiente',
+            Entrada: new Date().toLocaleTimeString(),
+            Fecha: new Date().toLocaleDateString(),
+            Tipo: deliveryType === 'delivery' ? 'Domicilio' : 'Local',
+            'Delivery?': deliveryType === 'delivery',
+            ID_Rider: selectedRider?.id_delivery || '',
+            Direccion: getFormattedAddress(),
+            Latitud: selectedLocation?.latitude || '',
+            Longitud: selectedLocation?.longitude || '',
+            Metodo: paymentType,
+            Pagado: isCashF ? numericAmountReceived : 0,
+            Devuelta: isCashF ? devuelta : 0,
+            Ref_Pago: paymentReference || (voucherImage ? 'Voucher adjunto' : ''),
+            Notas: orderNote || '',
+          });
+          if (!formalRes?.success) {
             setIsProcessing(false);
+            showAlert('Error', 'No se pudo confirmar el pedido. Verifica tu conexión.');
             return;
           }
+          formalOrderId = formalRes.internalId;
+          await archiveTrato(proposalIdsRef.current.internal, 'aceptado', formalOrderId);
+          await deleteOrder(proposalIdsRef.current.internal).catch(() => {});
+          clearCheckoutSession();
+          proposalIdsRef.current = null;
+          paymentMadeRef.current = false;
+          setCurrentOrderId(formalOrderId);
+          currentOrderIdRef.current = formalOrderId;
+        }
 
+        if (paymentType.toLowerCase().includes('transf')) {
           let firebaseImageUrl = '';
           if (voucherImage && voucherImage.base64) {
-            firebaseImageUrl = await uploadVoucherImage(voucherImage.base64, currentOrderId);
+            firebaseImageUrl = await uploadVoucherImage(voucherImage.base64, formalOrderId);
           }
 
           const selectedBank = businessInfo?.transferDetails?.[0] || {};
           await saveTransferRecord({
-            orderId: currentOrderId,
+            orderId: formalOrderId,
             banco: selectedBank.Banco || 'Varios',
             cuenta: selectedBank.No_Cuenta || selectedBank.Cuenta || '',
             titular: selectedBank.Titular || '',
@@ -412,8 +580,8 @@ export function useCheckout({ navigation, route }) {
           Estado: 'pending'
         };
 
-        await updateOrderFinalDetails(currentOrderId, finalPaymentData);
-        handleFinalSuccess(currentOrderId);
+        await updateOrderFinalDetails(formalOrderId, finalPaymentData);
+        handleFinalSuccess(formalOrderId);
         return;
       }
 
@@ -436,6 +604,7 @@ export function useCheckout({ navigation, route }) {
 
       const orderData = {
         ID_Pedido: oid,
+        internalId: (deliveryType === 'delivery' && selectedRider) ? oid : undefined,
         orderId: oid,
         userId: userId || '',
         Cliente: waiterActiveSession ? (clientName || 'Cliente Invitado') : (username || 'Cliente App'),
@@ -462,6 +631,11 @@ export function useCheckout({ navigation, route }) {
       const saveRes = await saveOrder(orderData);
       
       if (saveRes.success) {
+        paymentMadeRef.current = true;
+        if (deliveryType === 'delivery' && selectedRider && saveRes.internalId) {
+          proposalIdsRef.current = { internal: saveRes.internalId, external: oid };
+          persistCheckoutSession('waiting_rider', saveRes.internalId, oid, selectedRider);
+        }
         if (paymentType.toLowerCase().includes('transf')) {
           let firebaseImageUrl = '';
           if (voucherImage && voucherImage.base64) {
@@ -505,6 +679,8 @@ export function useCheckout({ navigation, route }) {
   };
 
   const handleFinalSuccess = (orderId) => {
+    proposalIdsRef.current = null;
+    clearCheckoutSession();
     const finalId = orderId || currentOrderId;
     console.log('[CHECKOUT] Final Success para pedido:', finalId);
     
@@ -534,6 +710,7 @@ export function useCheckout({ navigation, route }) {
     try {
       setIsCancellingOrder(true);
       await updateOrderStatus(currentOrderId, 'cancelled', {});
+      clearCheckoutSession();
       setOrderCancelledByClient(true);
       NotificationService.sendLocalNotification(
         '❌ Pedido Cancelado',

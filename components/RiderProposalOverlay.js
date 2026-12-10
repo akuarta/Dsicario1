@@ -5,7 +5,8 @@ import {
 } from 'react-native';
 import { useUser } from '../contexts/UserContext';
 import { useCart } from '../contexts/AppContext';
-import { fetchRiderOrders, respondToOffer } from '../utils/api';
+import { fetchRiderOrders, respondToOffer, archiveTrato, deleteOrder } from '../utils/api';
+import { getProposalAgeMs, CHECKOUT_TTL_MS } from '../utils/checkoutSession';
 import { getThemeColors } from '../theme/theme';
 import { useThemeMode } from '../contexts/ThemeContext';
 
@@ -27,6 +28,7 @@ const RiderProposalOverlay = () => {
   const pollRef      = useRef(null);
   const tickRef      = useRef(null);
   const seenIds      = useRef(new Set()); // IDs ya vistos, para no repetir el modal
+  const expiredHandledRef = useRef(new Set()); // Propuestas abandonadas ya canceladas aqui
   const proposalRef  = useRef(null); // Ref para evitar stale closure en el interval
 
   const isRider = React.useMemo(() => {
@@ -136,6 +138,45 @@ const RiderProposalOverlay = () => {
     const poll = async () => {
       try {
         const orders = await fetchRiderOrders(riderIdResolved, false);
+
+        // Watchdog anti-espera-eterna: si el cliente perdio el pedido
+        // (app cerrada/reiniciada sin reanudar), la propuesta aceptada o
+        // sin responder queda abandonada. Vencido el plazo se archiva
+        // en Tratos (cancelado si ya habia aceptado, vencido si nunca
+        // respondio) y sale de Pedidos, con aviso al repartidor.
+        const stale = orders.filter(o => {
+          // Solo propuestas temporales ORD-…: un PED formal Aceptado
+          // es un pedido real en espera de recogida, nunca se cancela aqui.
+          if (!/^ORD-/i.test(String(o.id || ''))) return false;
+          if (o.estado !== 'proposal' && o.estado !== 'accepted') return false;
+          const age = getProposalAgeMs(o);
+          return age != null && age > CHECKOUT_TTL_MS && !expiredHandledRef.current.has(o.id);
+        });
+        const staleIds = new Set(stale.map(o => o.id));
+        for (const o of stale) {
+          expiredHandledRef.current.add(o.id);
+          try {
+            await archiveTrato(o.id, o.estado === 'accepted' ? 'cancelado' : 'vencido');
+            await deleteOrder(o.id);
+            if (proposalRef.current?.id === o.id) dismissProposal();
+            console.log('[Overlay] Propuesta abandonada cancelada:', o.id);
+            if (Platform.OS === 'web' && typeof window !== 'undefined' && 'Notification' in window) {
+              if (window.Notification.permission === 'granted') {
+                new window.Notification('Trato cancelado', {
+                  body: `El cliente no completó el pedido #${o.id}`,
+                  tag: `expired-${o.id}`,
+                });
+              }
+            } else if (Platform.OS !== 'web') {
+              const { ToastAndroid } = require('react-native');
+              ToastAndroid.show(`Trato cancelado — Pedido #${o.id}`, ToastAndroid.LONG);
+            }
+          } catch (e) {
+            expiredHandledRef.current.delete(o.id);
+            console.warn('[Overlay] Watchdog fallo:', e?.message || e);
+          }
+        }
+
         const statuses = orders.map(o => o.estado);
         const proposalOrders = orders.filter(o => o.estado === 'proposal');
         console.log('[Overlay] Pedidos:', orders.length, '| Estados:', [...new Set(statuses)].join(','), '| Propuestas:', proposalOrders.length);
@@ -147,6 +188,7 @@ const RiderProposalOverlay = () => {
         const found = orders.find(o => {
           if (o.estado !== 'proposal') return false;
           if (seenIds.current.has(o.id)) return false;
+          if (staleIds.has(o.id)) return false;
           return true;
         });
 
