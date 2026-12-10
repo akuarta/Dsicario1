@@ -90,13 +90,13 @@ export const sendWebBrowserNotification = async (orderData) => {
 // ─────────────────────────────────────────────
 // 📢 NOTIFICACIÓN LOCAL (web + nativo)
 // ─────────────────────────────────────────────
-export const sendLocalNotification = async (title, body, data = {}) => {
+export const sendLocalNotification = async (title, body, data = {}, opts = {}) => {
   try {
     if (Platform.OS === 'web' && typeof window !== 'undefined' && 'Notification' in window) {
       const perm = window.Notification.permission;
       const isFocused = typeof document !== 'undefined' && document.hasFocus();
       console.log(`[Notif] Web: permiso="${perm}", focused=${isFocused}, title="${title}"`);
-      if (isFocused) {
+      if (isFocused && !opts.force) {
         console.log('[Notif] ✅ Tab activa — skip alert (usuario ya ve la pantalla)');
         return true;
       }

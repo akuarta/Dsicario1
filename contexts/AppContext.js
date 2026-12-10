@@ -16,11 +16,13 @@ import {
   saveWaiterCartItem, 
   fetchAllUsers, 
   fetchKitchenOrders, 
+  fetchAlmacen,
   fetchDeliveries, 
   fetchTables,
   syncOfflineActions,
   clearAllCache
 } from '../utils/api';
+import { getSupabaseClient, STATUS_MAP, apiCache } from '../utils/apiCore';
 import { useUser, UserContext } from './UserContext';
 import { useAuth } from './AuthContext';
 
@@ -120,9 +122,12 @@ export const ProductsProvider = ({ children }) => {
       if (!hasCache || initialProducts.length === 0) {
         await refreshFromNetwork(initialProducts, initialSuggested);
       } else {
-        // Si hay caché, no bloqueamos la inicialización ni recargamos de nuevo.
-        // Opcionalmente se podría hacer en background, pero el usuario pidió no cargarlos de nuevo.
-        console.log('⏭️ Omitiendo recarga de red en el inicio porque ya hay caché.');
+        // Hay caché: se muestra de inmediato y se revalida contra Sheets en
+        // segundo plano (Sheets manda; Firebase es respaldo vía api.js).
+        console.log('🔄 Caché disponible: revalidando contra Sheets en segundo plano...');
+        refreshFromNetwork(initialProducts, initialSuggested).catch((e) =>
+          console.warn('[Products] Revalidación en background falló, se mantiene caché:', e?.message)
+        );
       }
       
       // Aseguramos que isLoading sea false al final
@@ -139,8 +144,8 @@ export const ProductsProvider = ({ children }) => {
   const refreshFromNetwork = async (currentProducts = [], currentSuggested = []) => {
     try {
       const [newProducts, newSuggested] = await Promise.all([
-        fetchProducts(),
-        fetchSuggestedProducts()
+        fetchProducts(false, true),
+        fetchSuggestedProducts(true)
       ]);
 
       // Guard: si la API devuelve vacío y ya tenemos datos, ignoramos
@@ -186,8 +191,8 @@ export const ProductsProvider = ({ children }) => {
   const checkForUpdates = async (forceApply = false) => {
     try {
       const [newProducts, newSuggested] = await Promise.all([
-        fetchProducts(),
-        fetchSuggestedProducts()
+        fetchProducts(false, true),
+        fetchSuggestedProducts(true)
       ]);
 
       if (!newProducts || (newProducts.length === 0 && products.length > 0)) {
@@ -483,6 +488,19 @@ export const DataSyncProvider = ({ children }) => {
 
   const [users, setUsers] = useState([]);
   const prevKitchenOrdersRef = useRef([]);
+  const prevInventoryRef = useRef([]);
+  // Antiduplicado realtime↔polling: misma clave avisada una sola vez.
+  const notifiedKeysRef = useRef(new Set());
+  const markNotified = useCallback((key) => {
+    const s = notifiedKeysRef.current;
+    if (s.has(key)) return false;
+    s.add(key);
+    if (s.size > 300) {
+      const first = s.values().next().value;
+      s.delete(first);
+    }
+    return true;
+  }, []);
   const [kitchenOrders, setKitchenOrders] = useState([]);
   const [deliveries, setDeliveries] = useState([]);
   const [tables, setTables] = useState([]); // 👈 Agregado
@@ -507,6 +525,171 @@ export const DataSyncProvider = ({ children }) => {
       .then(v => { if (v !== null) setIsAutoSyncEnabledState(v === '1'); })
       .catch(() => {});
   }, []);
+
+  // Realtime: alerta de stock bajo al instante del cruce (sin esperar
+  // el ciclo de 60s). Misma foto previa que el polling (prevInventoryRef)
+  // para no duplicar; el polling queda como respaldo si se cae el socket.
+  useEffect(() => {
+    const roleLowRt = (role || '').toLowerCase();
+    const isAdminOwnerRt = roleLowRt.includes('admin') || roleLowRt.includes('owner') || roleLowRt.includes('administrador');
+    if (!isAdminOwnerRt || !userId) return undefined;
+
+    let channel;
+    try {
+      const supabase = getSupabaseClient();
+      channel = supabase
+        .channel('stock-low-alerts')
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'almacen' }, (payload) => {
+          try {
+            const row = payload.new || {};
+            const id = String(row.idmp || '');
+            if (!id) return;
+            const prevItem = prevInventoryRef.current.find(p => String(p.id) === id);
+            const newStock = parseFloat(row.cant_en_almacen) || 0;
+            const newMin = parseFloat(row.stock_minimo) || 0;
+            if (prevItem) {
+              const prevMin = prevItem.stockMinimo > 0 ? prevItem.stockMinimo : 10;
+              const effMin = newMin > 0 ? newMin : 10;
+              const wasNormal = prevItem.stockActual >= prevMin;
+              const nowLow = newStock < effMin;
+              if (wasNormal && nowLow) {
+                NotificationService.sendLocalNotification(
+                  '⚠️ Stock bajo',
+                  `${String(row.materia_prima || prevItem.nombre || '').trim()}: ${newStock} (mínimo ${effMin})`,
+                  {},
+                  { force: true }
+                );
+              }
+              prevInventoryRef.current = prevInventoryRef.current.map(p =>
+                String(p.id) === id
+                  ? { ...p, stockActual: newStock, stockMinimo: newMin, stockMaximo: parseFloat(row.stock_maximo) || 0, cantidadUnidades: parseFloat(row.cant_de_und) || p.cantidadUnidades }
+                  : p
+              );
+            }
+          } catch (e) {}
+        })
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') console.log('[Realtime] alertas de stock activo');
+        });
+    } catch (e) {
+      console.log('[Realtime] no disponible:', e?.message);
+    }
+
+    return () => {
+      if (channel) {
+        try { getSupabaseClient().removeChannel(channel); } catch (e) {}
+      }
+    };
+  }, [role, userId]);
+
+  // Realtime: pedidos/detalle al instante (nuevo pedido a staff, estado
+  // al cliente, listo de cocina, repartidor y cancelacion) + refresco
+  // inmediato de listas. Dedupe compartido con el polling (markNotified);
+  // el polling de 60s queda como respaldo si el socket se cae.
+  useEffect(() => {
+    if (!userId) return undefined;
+    let channel;
+    try {
+      const supabase = getSupabaseClient();
+      const isStaffNow = () => {
+        const r = String(userContextRef.current?.role || '').toLowerCase();
+        return ['admin', 'owner', 'staff', 'mesero', 'cocina', 'delivery', 'repartidor'].some((x) => r.includes(x));
+      };
+      const isMineRow = (row) => {
+        const c = userContextRef.current || {};
+        const myEmail = String(c.email || '').toLowerCase().trim();
+        const rowEmail = String(row.email || '').toLowerCase().trim();
+        if (myEmail && rowEmail && myEmail === rowEmail) return true;
+        return !!c.userId && !!row.id_usuario && String(row.id_usuario).trim() === String(c.userId).trim();
+      };
+
+      channel = supabase
+        .channel('orders-realtime')
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'pedidos' }, (payload) => {
+          try {
+            const row = payload.new || {};
+            const idStr = String(row.id_pedido || '');
+            if (!idStr) return;
+            const estadoLow = String(row.estado || '').toLowerCase();
+            const isProposal = estadoLow.includes('propuesta') || estadoLow.includes('proposal');
+            if (!isProposal && isStaffNow() && !isMineRow(row) && markNotified(`new:${idStr}`)) {
+              NotificationService.sendLocalNotification(
+                '¡Nuevo Pedido! 🔔',
+                `El pedido #${idStr} acaba de ingresar.`,
+                {},
+                { force: true }
+              );
+            }
+            apiCache.kitchenOrders.timestamp = 0;
+            syncAllData();
+          } catch (e) {}
+        })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'pedidos' }, (payload) => {
+          try {
+            const row = payload.new || {};
+            const idStr = String(row.id_pedido || '');
+            if (!idStr) return;
+            const prev = prevKitchenOrdersRef.current.find(o => String(o.ID_Pedido || o.id) === idStr);
+            if (prev) {
+              const mapped = STATUS_MAP.fromExcel(row.estado || '');
+              const mine = isMineRow(row);
+              const staffNow = isStaffNow();
+              if (mine && !staffNow && mapped !== prev.estado && markNotified(`status:${idStr}:${mapped}`)) {
+                NotificationService.notifyOrderStatus(idStr, mapped, null);
+              }
+              const readyStates = ['ready', 'listo'];
+              const wasReady = readyStates.some(s => String(prev.estado || '').toLowerCase().includes(s));
+              const isNowReady = readyStates.some(s => String(mapped || '').toLowerCase().includes(s));
+              if (isNowReady && !wasReady && markNotified(`ready:${idStr}`)) {
+                notifyOrderReady({
+                  id: idStr,
+                  cliente: row.cliente || '',
+                  mesa_nombre: row.id_mesa ? `Mesa ${row.id_mesa}` : '',
+                });
+              }
+              const newEstadoLow = String(mapped || '').toLowerCase();
+              if ((newEstadoLow === 'cancelled' || newEstadoLow === 'cancelado_cliente') && staffNow && !mine && markNotified(`cancel:${idStr}:${mapped}`)) {
+                NotificationService.sendLocalNotification(
+                  '❌ Pedido Cancelado',
+                  `El pedido #${idStr} fue cancelado por el cliente.`,
+                  {},
+                  { force: true }
+                );
+              }
+              const newRider = String(row.id_rider || '');
+              const prevRider = String(prev.ID_Rider || prev.id_repartidor || '');
+              if (newRider && newRider !== prevRider && mine && !staffNow && markNotified(`rider:${idStr}:${newRider}`)) {
+                NotificationService.sendLocalNotification(
+                  'Repartidor Asignado 🛵',
+                  `Un repartidor ha tomado tu pedido #${idStr}.`,
+                  {},
+                  { force: true }
+                );
+              }
+              prevKitchenOrdersRef.current = prevKitchenOrdersRef.current.map(o =>
+                String(o.ID_Pedido || o.id) === idStr ? { ...o, estado: mapped, Estado: mapped, status: mapped, ID_Rider: row.id_rider || o.ID_Rider } : o
+              );
+            }
+            apiCache.kitchenOrders.timestamp = 0;
+            syncAllData();
+          } catch (e) {}
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'pedido_detalle' }, () => {
+          try { apiCache.kitchenOrders.timestamp = 0; syncAllData(); } catch (e) {}
+        })
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') console.log('[Realtime] pedidos activo');
+        });
+    } catch (e) {
+      console.log('[Realtime] pedidos no disponible:', e?.message);
+    }
+
+    return () => {
+      if (channel) {
+        try { getSupabaseClient().removeChannel(channel); } catch (e) {}
+      }
+    };
+  }, [userId]);
   const isSyncingRef = useRef(false);
   const mountedRef = useRef(false);
 
@@ -549,10 +732,23 @@ export const DataSyncProvider = ({ children }) => {
           const currentRole = userContextRef.current.role;
 
           // 1. Notificación a Empleados (nuevo pedido)
-          if (!oldOrder && (currentRole === 'admin' || currentRole === 'staff' || currentRole === 'Admin' || currentRole === 'Staff' || currentRole === 'mesero')) {
+          // OJO: aviso local de este aparato. Si quien pide es esta misma
+          // cuenta (p. ej. pruebas en Vista Cliente con cuenta admin), el
+          // aviso de empleado NO debe salir aqui: le llega al negocio en
+          // sus aparatos de staff, no a quien hizo el pedido.
+          const _roleLowerNewOrder = (currentRole || '').toLowerCase();
+          const _isStaffNewOrder = ['admin', 'administrador', 'owner', 'staff', 'emplead', 'mesero', 'cocina', 'delivery', 'repartidor'].some((r) => _roleLowerNewOrder.includes(r));
+          const _orderEmailNew = (newOrder.email || newOrder.Email || '').toLowerCase().trim();
+          const _myEmailNew = (currentUserEmail || '').toLowerCase().trim();
+          const _newOrderIsMine = (_orderEmailNew && _myEmailNew && _orderEmailNew === _myEmailNew) ||
+            (newOrder.userId && currentUserId && String(newOrder.userId) === String(currentUserId)) ||
+            (newOrder.ID_User && currentUserId && String(newOrder.ID_User) === String(currentUserId));
+          if (!oldOrder && _isStaffNewOrder && !_newOrderIsMine && markNotified('new:' + newOrder.ID_Pedido)) {
             NotificationService.sendLocalNotification(
               '¡Nuevo Pedido! 🔔',
-              `El pedido #${newOrder.ID_Pedido} acaba de ingresar.`
+              `El pedido #${newOrder.ID_Pedido} acaba de ingresar.`,
+              {},
+              { force: true }
             );
           }
 
@@ -576,7 +772,7 @@ export const DataSyncProvider = ({ children }) => {
               const isNowPending = (newOrder.estado || '').toLowerCase() === 'pending' || (newOrder.estado || '').toLowerCase() === 'pendiente';
               const skipNotify = wasProposal && isNowPending;
 
-              if (isMyOrder && !skipNotify) {
+              if (isMyOrder && !_isStaffNewOrder && !skipNotify && markNotified(`status:${newOrder.ID_Pedido}:${newOrder.estado}`)) {
                 console.log('[🔔 Notify] Estado cambió:', oldOrder.estado, '->', newOrder.estado, '| Pedido:', newOrder.ID_Pedido);
                 NotificationService.notifyOrderStatus(
                   newOrder.ID_Pedido,
@@ -589,7 +785,7 @@ export const DataSyncProvider = ({ children }) => {
               const readyStates = ['ready', 'listo', '✅ listo', 'preparado'];
               const isNowReady = readyStates.some(s => (newOrder.estado || '').toLowerCase().includes(s));
               const wasReady   = readyStates.some(s => (oldOrder.estado  || '').toLowerCase().includes(s));
-              if (isNowReady && !wasReady) {
+              if (isNowReady && !wasReady && markNotified(`ready:${newOrder.ID_Pedido}`)) {
                 notifyOrderReady({
                   id: newOrder.ID_Pedido,
                   cliente: newOrder.cliente || newOrder.Nombre || '',
@@ -599,17 +795,18 @@ export const DataSyncProvider = ({ children }) => {
 
               // 4. Notificación al admin/staff cuando el cliente cancela
               const isCancelled = newOrder.estado === 'cancelled' || newOrder.estado === 'cancelado_cliente';
-              const isStaffNotify = currentRole === 'admin' || currentRole === 'Admin' || currentRole === 'staff' || currentRole === 'Staff' || currentRole === 'mesero';
-              if (isCancelled && isStaffNotify) {
+              if (isCancelled && _isStaffNewOrder && !isMyOrder && markNotified(`cancel:${newOrder.ID_Pedido}:${newOrder.estado}`)) {
                 NotificationService.sendLocalNotification(
                   '❌ Pedido Cancelado',
-                  `El pedido #${newOrder.ID_Pedido} fue cancelado por el cliente.`
+                  `El pedido #${newOrder.ID_Pedido} fue cancelado por el cliente.`,
+                  {},
+                  { force: true }
                 );
               }
             }
 
             // 3. Notificación al cliente (Repartidor asignado)
-            if (oldOrder.ID_Rider !== newOrder.ID_Rider && newOrder.ID_Rider && isMyOrder) {
+            if (oldOrder.ID_Rider !== newOrder.ID_Rider && newOrder.ID_Rider && isMyOrder && !_isStaffNewOrder && markNotified(`rider:${newOrder.ID_Pedido}:${newOrder.ID_Rider}`)) {
               NotificationService.sendLocalNotification(
                 'Repartidor Asignado 🛵',
                 `Un repartidor ha tomado tu pedido #${newOrder.ID_Pedido}.`
@@ -619,6 +816,37 @@ export const DataSyncProvider = ({ children }) => {
         });
       }
       prevKitchenOrdersRef.current = visibleOrders;
+
+      // 📦 Alerta de stock bajo (solo admin/owner, solo en el cruce):
+      // avisa una vez cuando un insumo pasa de normal a bajo stock;
+      // no repite mientras siga bajo y se rearma al volver sobre el minimo.
+      if (isStaff) {
+        try {
+          const almNow = await fetchAlmacen();
+          const prevAlm = prevInventoryRef.current;
+          const roleLowSync = (currentRole || '').toLowerCase();
+          const isAdminOwnerSync = roleLowSync.includes('admin') || roleLowSync.includes('owner') || roleLowSync.includes('administrador');
+          if (isAdminOwnerSync && prevAlm.length > 0) {
+            almNow.forEach(item => {
+              const prevItem = prevAlm.find(p => String(p.id) === String(item.id));
+              if (!prevItem) return;
+              const prevMin = prevItem.stockMinimo > 0 ? prevItem.stockMinimo : 10;
+              const newMin = item.stockMinimo > 0 ? item.stockMinimo : 10;
+              const wasNormal = prevItem.stockActual >= prevMin;
+              const nowLow = item.stockActual < newMin;
+              if (wasNormal && nowLow) {
+                NotificationService.sendLocalNotification(
+                  '⚠️ Stock bajo',
+                  `${item.nombre}: ${item.stockActual} (mínimo ${newMin})`,
+                  {},
+                  { force: true }
+                );
+              }
+            });
+          }
+          prevInventoryRef.current = almNow;
+        } catch (e) {}
+      }
 
       setUsers(prev => {
         const same = prev.length === u.length && prev.every((p, i) => JSON.stringify(p) === JSON.stringify(u[i]));

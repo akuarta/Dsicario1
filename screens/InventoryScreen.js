@@ -19,7 +19,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useThemeMode } from '../contexts/ThemeContext';
+import AppButton from '../components/ui/AppButton';
+import ButtonRow from '../components/ui/ButtonRow';
+import TopLoadingBar from '../components/ui/TopLoadingBar';
+import CuttingKnifeLoader from '../components/ui/CuttingKnifeLoader';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
+import { showAlert } from '../utils/showAlert';
 import GlassPanel from '../components/GlassPanel';
 import { 
   fetchAlmacen, 
@@ -55,6 +60,9 @@ const InventoryScreen = ({ navigation }) => {
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [isAddModalVisible, setIsAddModalVisible] = useState(false);
   const [isRestockModalVisible, setIsRestockModalVisible] = useState(false);
+  const [isEditModalVisible, setIsEditModalVisible] = useState(false);
+  const [savingAction, setSavingAction] = useState(false);
+  const [editData, setEditData] = useState({ stock: '', minimo: '', maximo: '', unidades: '' });
   const [isRecipesDrawerVisible, setIsRecipesDrawerVisible] = useState(false);
   const [activePicker, setActivePicker] = useState(null);
   const [nameExists, setNameExists] = useState(false);
@@ -171,39 +179,35 @@ const InventoryScreen = ({ navigation }) => {
 
   const handleAdjustStock = async (item, amount) => {
     try {
-      // Optimistic update
       const newStock = Math.max(0, item.stockActual + amount);
-      
-      // Actualizar estado local inmediatamente para feedback rápido
-      setInventory(prev => prev.map(a => 
-        a.id === item.id ? { ...a, stockActual: newStock } : a
-      ));
-      
-      if (selectedItem && selectedItem.id === item.id) {
-        setSelectedItem(prev => ({ ...prev, stockActual: newStock }));
-      }
-
       console.log(`📦 [INVENTARIO] Ajustando stock de ${item.nombre}: ${item.stockActual} -> ${newStock}`);
 
       const result = await updateAlmacenItem(item.id, {
         'cant. en almacen': newStock
       });
-      
+
       console.log('📦 [INVENTARIO] Respuesta API:', result);
-      
-      if (!result.success) {
-        // Rollback si falla
-        loadInventory(false);
+
+      if (!result?.success) {
+        showAlert('Error', 'No se pudo ajustar el stock.');
+        return;
+      }
+      // Confirmado por el servidor: recién ahora se refleja en pantalla
+      setInventory(prev => prev.map(a =>
+        a.id === item.id ? { ...a, stockActual: newStock } : a
+      ));
+      if (selectedItem && selectedItem.id === item.id) {
+        setSelectedItem(prev => ({ ...prev, stockActual: newStock }));
       }
     } catch (error) {
       console.error('Error adjusting stock:', error);
-      loadInventory(false);
+      showAlert('Error', 'No se pudo ajustar el stock.');
     }
   };
 
   const handleAddMaterial = async () => {
     if (!newItem.nombre) return;
-    setIsLoading(true);
+    setSavingAction(true);
     try {
       console.log('📦 [INVENTARIO] Añadiendo nueva materia prima:', newItem);
       
@@ -253,13 +257,13 @@ const InventoryScreen = ({ navigation }) => {
     } catch (error) {
       console.error('Error adding material:', error);
     } finally {
-      setIsLoading(false);
+      setSavingAction(false);
     }
   };
 
   const handleRestock = async () => {
     if (!selectedItem || !restockData.cantidad) return;
-    setIsLoading(true);
+    setSavingAction(true);
     try {
       const addedQty = parseFloat(restockData.cantidad);
       const newPrice = parseFloat(restockData.precio);
@@ -270,7 +274,8 @@ const InventoryScreen = ({ navigation }) => {
       const payload = {
         'cant. en almacen': newStock,
         'cant. entrada': (selectedItem.entradas || 0) + addedQty,
-        'Coste unitario': newPrice
+        'Coste unitario': newPrice,
+        'cant. de und.': (selectedItem.cantidadUnidades || 0) + addedQty * (parseFloat(selectedItem.unidadesPorEmpaque) || 1)
       };
 
       const result = await updateAlmacenItem(selectedItem.id, payload);
@@ -282,12 +287,72 @@ const InventoryScreen = ({ navigation }) => {
     } catch (error) {
       console.error('Error restocking:', error);
     } finally {
-      setIsLoading(false);
+      setSavingAction(false);
     }
   };
 
+  const handleEditStock = async () => {
+    if (!selectedItem) return;
+    const stockVal = parseFloat(editData.stock);
+    if (Number.isNaN(stockVal) || stockVal < 0) {
+      showAlert('Error', 'Ingresa un stock válido.');
+      return;
+    }
+    setSavingAction(true);
+    try {
+      const updPayload = {
+        'cant. en almacen': stockVal,
+        'Stock minimo': parseFloat(editData.minimo) || 0,
+        'Stock maximo': parseFloat(editData.maximo) || 0,
+        'Coste total': stockVal * (parseFloat(selectedItem.costoUnitario) || 0),
+      };
+      const undVal = parseFloat(editData.unidades);
+      if (!Number.isNaN(undVal) && String(editData.unidades).trim() !== '') {
+        updPayload['cant. de und.'] = undVal;
+      }
+      const result = await updateAlmacenItem(selectedItem.id, updPayload);
+      if (result?.success) {
+        // Reflejar al instante en pantalla; la recarga inmediata puede
+        // leer cache vencida y tapar el cambio recien guardado.
+        const minVal = parseFloat(editData.minimo) || 0;
+        const maxVal = parseFloat(editData.maximo) || 0;
+        const undValOpt = parseFloat(editData.unidades);
+        const undUpdate = (!Number.isNaN(undValOpt) && String(editData.unidades).trim() !== '') ? { cantidadUnidades: undValOpt } : {};
+        setInventory(prev => prev.map(a => a.id === selectedItem.id ? { ...a, stockActual: stockVal, stockMinimo: minVal, stockMaximo: maxVal, ...undUpdate } : a));
+        setSelectedItem(prev => (prev ? { ...prev, stockActual: stockVal, stockMinimo: minVal, stockMaximo: maxVal, ...undUpdate } : prev));
+        setIsEditModalVisible(false);
+      } else {
+        showAlert('Error', 'No se pudo guardar el stock.');
+      }
+    } catch (e) {
+      showAlert('Error', 'No se pudo guardar el stock.');
+    } finally {
+      setSavingAction(false);
+    }
+  };
+
+  // Unidades maximas producibles de una receta segun el stock de sus
+  // ingredientes en Almacen (porciones si hay, si no unidades).
+  const getRecipeMaxUnits = (recipe) => {
+    let min = Infinity;
+    for (const ing of recipe.ingredients || []) {
+      const ingName = String(ing['ingrediente'] || ing['Ingrediente'] || '').trim().toLowerCase();
+      const qty = parseFloat(ing['cant. pocion'] || ing['Cantidad'] || ing['cantidad']) || 0;
+      if (!ingName || qty <= 0) continue;
+      const alm = inventory.find(a => String(a.nombre || '').trim().toLowerCase() === ingName);
+      if (!alm) return null;
+      const avail = alm.cantidadPorciones > 0 ? alm.cantidadPorciones : alm.stockActual;
+      const units = Math.floor(avail / qty);
+      if (units < min) min = units;
+    }
+    return min === Infinity ? null : min;
+  };
+
   const renderItem = ({ item }) => {
-    const isLowStock = item.stockActual < 10; // Umbral de ejemplo
+    const minStock = item.stockMinimo > 0 ? item.stockMinimo : 10;
+    const isLowStock = item.stockActual < minStock;
+    const isOverStock = item.stockMaximo > 0 && item.stockActual > item.stockMaximo;
+    const progressMax = item.stockMaximo > 0 ? item.stockMaximo : minStock * 2;
     
     return (
       <View style={{ marginBottom: spacing.md }}>
@@ -313,30 +378,39 @@ const InventoryScreen = ({ navigation }) => {
                 <Text style={[styles.itemSub, { color: colors.textSecondary }]}>
                   {item.tipoEmpaque}: {item.unidadesPorEmpaque} {item.tipoMedida || 'und'}
                 </Text>
+                {(item.stockMinimo > 0 || item.stockMaximo > 0 || item.cantidadUnidades > 0) && (
+                  <Text style={{ fontSize: 10, color: colors.textSecondary }}>
+                    Min {item.stockMinimo > 0 ? item.stockMinimo : '—'} · Máx {item.stockMaximo > 0 ? item.stockMaximo : '—'}{item.cantidadUnidades > 0 ? ` · ${item.cantidadUnidades} und totales` : ''}
+                  </Text>
+                )}
               </View>
-              {isLowStock && (
+              {isLowStock ? (
                 <View style={styles.lowStockBadge}>
                   <Text style={styles.lowStockText}>STOCK BAJO</Text>
                 </View>
-              )}
+              ) : isOverStock ? (
+                <View style={[styles.lowStockBadge, { backgroundColor: '#FF8C00' }]}>
+                  <Text style={styles.lowStockText}>SOBRE MÁXIMO</Text>
+                </View>
+              ) : null}
             </View>
 
             <View style={styles.cardContent}>
               <View style={styles.statBox}>
-                <Text style={[styles.statLabel, { color: colors.textSecondary }]}>ALMACÉN</Text>
-                <Text style={[styles.statValue, { color: isLowStock ? '#FF4444' : colors.text.primary }]}>
+                <Text numberOfLines={1} style={[styles.statLabel, { color: colors.textSecondary }]}>ALMACÉN</Text>
+                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.statValue, { color: isLowStock ? '#FF4444' : isOverStock ? '#FF8C00' : colors.text.primary }]}>
                   {item.stockActual}
                 </Text>
               </View>
               <View style={styles.statBox}>
-                <Text style={[styles.statLabel, { color: colors.textSecondary }]}>PORCIONES</Text>
-                <Text style={[styles.statValue, { color: colors.text.primary }]}>
+                <Text numberOfLines={1} style={[styles.statLabel, { color: colors.textSecondary }]}>PORCIONES</Text>
+                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.statValue, { color: colors.text.primary }]}>
                   {item.cantidadPorciones}
                 </Text>
               </View>
               <View style={styles.statBox}>
-                <Text style={[styles.statLabel, { color: colors.textSecondary }]}>COSTE UNIT.</Text>
-                <Text style={[styles.statValue, { color: colors.text.primary }]}>
+                <Text numberOfLines={1} style={[styles.statLabel, { color: colors.textSecondary }]}>COSTO</Text>
+                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.statValue, { color: colors.text.primary }]}>
                   {formatPrice(item.costoUnitario)}
                 </Text>
               </View>
@@ -350,31 +424,35 @@ const InventoryScreen = ({ navigation }) => {
                   style={[
                     styles.progressFill, 
                     { 
-                      width: `${Math.min((item.stockActual / 50) * 100, 100)}%`,
-                      backgroundColor: isLowStock ? '#FF4444' : colors.primary 
+                      width: `${Math.min((item.stockActual / progressMax) * 100, 100)}%`,
+                      backgroundColor: isLowStock ? '#FF4444' : isOverStock ? '#FF8C00' : colors.primary
                     }
                   ]} 
                 />
               </View>
             </View>
             
-            <View style={styles.actionsContainer}>
-              <TouchableOpacity 
-                style={[styles.restockButton, { backgroundColor: colors.primary + '20', borderColor: colors.primary }]}
-                onPress={() => {
-                  console.log('📱 [TOUCH] Restock button pressed:', item.nombre);
-                  setSelectedItem(item);
-                  setRestockData({
-                    cantidad: '1',
-                    precio: String(item.costoUnitario)
-                  });
-                  setIsRestockModalVisible(true);
-                }}
-              >
-                <MaterialCommunityIcons name="plus-box" size={18} color={colors.primary} />
-                <Text style={[styles.restockButtonText, { color: colors.primary }]}>AÑADIR COMPRA</Text>
-              </TouchableOpacity>
-            </View>
+            <ButtonRow>
+              <AppButton size="sm" variant="primary" icon="plus-box" iconLib="mci" title="AÑADIR COMPRA" onPress={() => {
+                console.log('📱 [TOUCH] Restock button pressed:', item.nombre);
+                setSelectedItem(item);
+                setRestockData({
+                  cantidad: '1',
+                  precio: String(item.costoUnitario)
+                });
+                setIsRestockModalVisible(true);
+              }} />
+              <AppButton size="sm" variant="warning" icon="pencil-alt" title="EDITAR STOCK" onPress={() => {
+                setSelectedItem(item);
+                setEditData({
+                  stock: String(item.stockActual ?? ''),
+                  minimo: String(item.stockMinimo || ''),
+                  maximo: String(item.stockMaximo || ''),
+                    unidades: String(item.cantidadUnidades || ''),
+                });
+                setIsEditModalVisible(true);
+              }} />
+            </ButtonRow>
           </View>
         </GlassPanel>
       </View>
@@ -400,6 +478,13 @@ const InventoryScreen = ({ navigation }) => {
             <FontAwesome5 name="arrow-left" size={20} color={colors.text.primary} />
           </TouchableOpacity>
           <Text style={[styles.headerTitle, { color: colors.text.primary }]}>Inventario</Text>
+          <TouchableOpacity
+            onPress={() => { setIsRefreshing(true); loadInventory(false); }}
+            disabled={isLoading}
+            style={styles.backButton}
+          >
+            <FontAwesome5 name="sync" size={18} color={colors.primary} />
+          </TouchableOpacity>
           <TouchableOpacity 
             onPress={() => setIsRecipesDrawerVisible(true)} 
             style={styles.backButton}
@@ -422,9 +507,11 @@ const InventoryScreen = ({ navigation }) => {
         </View>
       </LinearGradient>
 
+      <TopLoadingBar visible={isLoading || isRefreshing} />
+
       {isLoading ? (
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          <CuttingKnifeLoader size={56} />
           <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Analizando existencias...</Text>
         </View>
       ) : (
@@ -447,6 +534,71 @@ const InventoryScreen = ({ navigation }) => {
     </SafeAreaView>
       
       {/* Botón Flotante para Agregar */}
+      {/* Modal Editar Stock / Mínimo / Máximo */}
+      <Modal
+        visible={isEditModalVisible}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setIsEditModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <GlassPanel style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.text.primary }]}>Editar stock</Text>
+              <TouchableOpacity onPress={() => setIsEditModalVisible(false)} style={styles.closeButton}>
+                <FontAwesome5 name="times" size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <Text style={{ color: colors.textSecondary, marginBottom: 12 }}>{selectedItem?.nombre}</Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }}>STOCK ACTUAL</Text>
+            <TextInput
+              style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text.primary, width: '100%', marginBottom: 12 }}
+              keyboardType="numeric"
+              value={editData.stock}
+              onChangeText={(v) => setEditData({ ...editData, stock: v })}
+              placeholder="0"
+              placeholderTextColor={colors.textSecondary}
+            />
+            <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }}>STOCK MÍNIMO (alerta bajo)</Text>
+            <TextInput
+              style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text.primary, width: '100%', marginBottom: 12 }}
+              keyboardType="numeric"
+              value={editData.minimo}
+              onChangeText={(v) => setEditData({ ...editData, minimo: v })}
+              placeholder="Sin mínimo"
+              placeholderTextColor={colors.textSecondary}
+            />
+            <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }}>STOCK MÁXIMO (0 = sin máximo)</Text>
+            <TextInput
+              style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text.primary, width: '100%', marginBottom: 16 }}
+              keyboardType="numeric"
+              value={editData.maximo}
+              onChangeText={(v) => setEditData({ ...editData, maximo: v })}
+              placeholder="Sin máximo"
+              placeholderTextColor={colors.textSecondary}
+            />
+            <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }}>UNIDADES TOTALES</Text>
+            <TextInput
+              style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text.primary, width: '100%', marginBottom: 16 }}
+              keyboardType="numeric"
+              value={editData.unidades}
+              onChangeText={(v) => setEditData({ ...editData, unidades: v })}
+              placeholder="Total de unidades"
+              placeholderTextColor={colors.textSecondary}
+            />
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                onPress={() => setIsEditModalVisible(false)}
+                style={{ flex: 1, padding: 14, borderRadius: 12, alignItems: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}
+              >
+                <Text style={{ color: colors.text.primary, fontWeight: '700' }}>Cancelar</Text>
+              </TouchableOpacity>
+              <AppButton variant="primary" solid title="Guardar" loading={savingAction} disabled={savingAction} onPress={handleEditStock} style={{ flex: 1 }} />
+            </View>
+          </GlassPanel>
+        </View>
+      </Modal>
+
       {/* Modal de Detalles */}
       <Modal
         visible={isModalVisible}
@@ -455,7 +607,7 @@ const InventoryScreen = ({ navigation }) => {
         onRequestClose={() => setIsModalVisible(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={{ flex: 1 }}
         >
           <View style={styles.modalOverlay}>
@@ -504,39 +656,47 @@ const InventoryScreen = ({ navigation }) => {
                     <View style={styles.modalRow}>
                       <View style={[styles.modalStatItem, { backgroundColor: 'rgba(255,255,255,0.05)' }]}>
                         <Text style={[styles.modalStatLabel, { color: colors.textSecondary }]}>VALOR TOTAL</Text>
-                        <Text style={[styles.modalStatValue, { color: colors.primary, fontWeight: '900' }]}>{formatPrice(selectedItem.costoTotal || (selectedItem.stockActual * selectedItem.costoUnitario))}</Text>
+                        <Text style={[styles.modalStatValue, { color: colors.primary, fontWeight: '900' }]}>{formatPrice((selectedItem.stockActual || 0) * (selectedItem.costoUnitario || 0))}</Text>
                       </View>
                     </View>
                   </View>
 
                   <View style={styles.modalActionsSection}>
                     <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>GESTIÓN DE STOCK</Text>
-                    <View style={styles.modalButtonsRow}>
-                      <TouchableOpacity 
-                        style={[styles.modalAdjustButton, { borderColor: colors.primary, backgroundColor: colors.primary + '10' }]}
-                        onPress={() => {
-                          setIsModalVisible(false);
-                          setRestockData({
-                            cantidad: '1',
-                            precio: String(selectedItem.costoUnitario)
-                          });
-                          setIsRestockModalVisible(true);
-                        }}
-                      >
-                        <MaterialCommunityIcons name="plus-box" size={20} color={colors.primary} />
-                        <Text style={{ color: colors.primary, marginLeft: 10, fontWeight: '700' }}>REGISTRAR COMPRA</Text>
-                      </TouchableOpacity>
-                    </View>
+                    <ButtonRow>
+                      <AppButton size="sm" variant="primary" icon="plus-box" iconLib="mci" title="REGISTRAR COMPRA" onPress={() => {
+                        setIsModalVisible(false);
+                        setRestockData({
+                          cantidad: '1',
+                          precio: String(selectedItem.costoUnitario)
+                        });
+                        setIsRestockModalVisible(true);
+                      }} />
+                      <AppButton size="sm" variant="warning" icon="pencil-alt" title="EDITAR STOCK" onPress={() => {
+                        setEditData({
+                          stock: String(selectedItem.stockActual ?? ''),
+                          minimo: String(selectedItem.stockMinimo || ''),
+                          maximo: String(selectedItem.stockMaximo || ''),
+                          unidades: String(selectedItem.cantidadUnidades || ''),
+                        });
+                        setIsModalVisible(false);
+                        setIsEditModalVisible(true);
+                      }} />
+                    </ButtonRow>
                   </View>
 
                   <View style={styles.detailsList}>
                     <View style={styles.detailRow}>
                       <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Empaque:</Text>
-                      <Text style={[styles.detailValue, { color: colors.text.primary }]}>{selectedItem.tipoEmpaque} ({selectedItem.unidadesPorEmpaque} unds)</Text>
+                      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.detailValue, { color: colors.text.primary }]}>{selectedItem.tipoEmpaque} ({selectedItem.unidadesPorEmpaque} unds)</Text>
                     </View>
                     <View style={styles.detailRow}>
                       <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Porción por unidad:</Text>
-                      <Text style={[styles.detailValue, { color: colors.text.primary }]}>{selectedItem.porcionesPorUnidad} {selectedItem.tipoMedida}</Text>
+                      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.detailValue, { color: colors.text.primary }]}>{selectedItem.porcionesPorUnidad} {selectedItem.tipoMedida}</Text>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Unidades totales:</Text>
+                      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.detailValue, { color: colors.text.primary }]}>{selectedItem.cantidadUnidades || 0} und</Text>
                     </View>
                     <View style={styles.detailRow}>
                       <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Entradas totales:</Text>
@@ -545,6 +705,14 @@ const InventoryScreen = ({ navigation }) => {
                     <View style={styles.detailRow}>
                       <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Salidas totales:</Text>
                       <Text style={[styles.detailValue, { color: '#FF6B6B' }]}>{selectedItem.salidas}</Text>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Stock mínimo:</Text>
+                      <Text style={[styles.detailValue, { color: colors.text.primary }]}>{selectedItem.stockMinimo > 0 ? selectedItem.stockMinimo : 'Sin definir'}</Text>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Stock máximo:</Text>
+                      <Text style={[styles.detailValue, { color: colors.text.primary }]}>{selectedItem.stockMaximo > 0 ? selectedItem.stockMaximo : 'Sin máximo'}</Text>
                     </View>
                   </View>
                 </ScrollView>
@@ -592,6 +760,14 @@ const InventoryScreen = ({ navigation }) => {
                       </View>
                       <Text style={[styles.recipeName, { color: colors.text.primary }]}>{recipe.name}</Text>
                     </View>
+                    {(() => {
+                      const maxUnits = getRecipeMaxUnits(recipe);
+                      return maxUnits === null ? null : (
+                        <Text style={{ color: maxUnits <= 0 ? colors.error : colors.success, fontSize: 12, fontWeight: '700', marginBottom: 6 }}>
+                          Puedes preparar: {maxUnits} und
+                        </Text>
+                      );
+                    })()}
                     <View style={styles.ingredientsList}>
                       {recipe.ingredients.map((ing, iidx) => {
                         // Mapeo ultra-robusto para ingredientes
@@ -689,7 +865,7 @@ const InventoryScreen = ({ navigation }) => {
         onRequestClose={() => setIsAddModalVisible(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={{ flex: 1 }}
         >
           <View style={styles.modalOverlay}>
@@ -701,13 +877,7 @@ const InventoryScreen = ({ navigation }) => {
               <View style={styles.modalHeader}>
                 <Text style={[styles.modalTitle, { color: colors.text.primary }]}>Nueva Materia Prima</Text>
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <TouchableOpacity 
-                    onPress={handleAddMaterial} 
-                    style={[styles.closeButton, { marginRight: 15, backgroundColor: colors.primary + '20', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center' }]}
-                  >
-                    <FontAwesome5 name="check" size={14} color={colors.primary} style={{ marginRight: 6 }} />
-                    <Text style={{ color: colors.primary, fontWeight: '800', fontSize: 13 }}>Guardar</Text>
-                  </TouchableOpacity>
+                  <AppButton size="sm" variant="primary" icon="check" title="Guardar" loading={savingAction} disabled={savingAction} onPress={handleAddMaterial} style={{ marginRight: 15 }} />
                   <TouchableOpacity onPress={() => setIsAddModalVisible(false)} style={styles.closeButton}>
                     <FontAwesome5 name="times" size={20} color={colors.textSecondary} />
                   </TouchableOpacity>
@@ -735,34 +905,32 @@ const InventoryScreen = ({ navigation }) => {
                     placeholder="Ej. Harina de Trigo"
                     placeholderTextColor={colors.textSecondary}
                     value={newItem.nombre}
-                    onChangeText={(val) => setNewItem({...newItem, nombre: val})}
+                    onChangeText={(val) => setNewItem(prev => ({...prev, nombre: val}))}
                   />
-                  {newItem.nombre.length > 1 && !nameExists && inventory.filter(item => item.nombre.toLowerCase().includes(newItem.nombre.toLowerCase())).length > 0 && (
-                    <View style={{ marginTop: 5, flexDirection: 'row', flexWrap: 'wrap' }}>
-                      {inventory
-                        .filter(item => item.nombre.toLowerCase().includes(newItem.nombre.toLowerCase()))
-                        .slice(0, 3)
-                        .map((item, idx) => (
-                          <TouchableOpacity 
-                            key={idx} 
-                            onPress={() => setNewItem({...newItem, nombre: item.nombre})}
-                            style={{ 
-                              backgroundColor: colors.primary + '15', 
-                              paddingHorizontal: 10, 
-                              paddingVertical: 5, 
-                              borderRadius: 15, 
-                              marginRight: 8, 
-                              marginBottom: 5,
-                              borderWidth: 1,
-                              borderColor: colors.primary + '30'
-                            }}
-                          >
-                            <Text style={{ color: colors.primary, fontSize: 11 }}>{item.nombre}</Text>
-                          </TouchableOpacity>
-                        ))
-                      }
-                    </View>
-                  )}
+                  <View style={{ marginTop: 5, minHeight: 28, flexDirection: 'row', flexWrap: 'wrap' }}>
+                    {newItem.nombre.length > 1 && !nameExists && inventory
+                      .filter(item => item.nombre.toLowerCase().includes(newItem.nombre.toLowerCase()))
+                      .slice(0, 3)
+                      .map((item, idx) => (
+                        <TouchableOpacity 
+                          key={idx} 
+                          onPress={() => setNewItem(prev => ({...prev, nombre: item.nombre}))}
+                          style={{ 
+                            backgroundColor: colors.primary + '15', 
+                            paddingHorizontal: 10, 
+                            paddingVertical: 5, 
+                            borderRadius: 15, 
+                            marginRight: 8, 
+                            marginBottom: 5,
+                            borderWidth: 1,
+                            borderColor: colors.primary + '30'
+                          }}
+                        >
+                          <Text style={{ color: colors.primary, fontSize: 11 }}>{item.nombre}</Text>
+                        </TouchableOpacity>
+                      ))
+                    }
+                  </View>
                 </View>
 
                 <View style={styles.formRow}>
@@ -1013,7 +1181,7 @@ const InventoryScreen = ({ navigation }) => {
         onRequestClose={() => setIsRestockModalVisible(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={{ flex: 1 }}
         >
           <View style={styles.modalOverlay}>
@@ -1061,12 +1229,7 @@ const InventoryScreen = ({ navigation }) => {
                 </Text>
               </View>
 
-              <TouchableOpacity 
-                style={[styles.saveButton, { backgroundColor: '#4ECDC4', marginTop: 10 }]}
-                onPress={handleRestock}
-              >
-                <Text style={styles.saveButtonText}>CONFIRMAR ENTRADA</Text>
-              </TouchableOpacity>
+              <AppButton variant="success" solid title="CONFIRMAR ENTRADA" loading={savingAction} disabled={savingAction} onPress={handleRestock} style={{ width: '100%', marginTop: 10 }} />
             </LinearGradient>
           </GlassPanel>
         </View>
@@ -1172,13 +1335,16 @@ const styles = StyleSheet.create({
     marginBottom: 15,
   },
   statBox: {
+    flex: 1,
+    minWidth: 0,
     alignItems: 'center',
   },
   statLabel: {
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '700',
     marginBottom: 5,
-    letterSpacing: 0.5,
+    letterSpacing: 0,
+    textAlign: 'center',
   },
   statValue: {
     fontSize: 16,
@@ -1186,7 +1352,9 @@ const styles = StyleSheet.create({
   },
   cardFooter: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
+    gap: 10,
   },
   progressContainer: {
     flex: 1,
@@ -1203,6 +1371,10 @@ const styles = StyleSheet.create({
   },
   actionsContainer: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    alignItems: 'center',
+    flexShrink: 1,
     gap: 10,
   },
   restockButton: {
@@ -1395,10 +1567,14 @@ const styles = StyleSheet.create({
   },
   detailLabel: {
     fontSize: 14,
+    flexShrink: 1,
+    marginRight: 8,
   },
   detailValue: {
     fontSize: 14,
     fontWeight: '600',
+    flexShrink: 1,
+    textAlign: 'right',
   },
   formGroup: {
     marginBottom: 12,

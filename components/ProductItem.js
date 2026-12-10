@@ -6,7 +6,8 @@ import {
   TouchableOpacity,
   StyleSheet,
   Platform,
-  Animated
+  Animated,
+  Linking
 } from 'react-native';
 import { Image } from 'expo-image';
 import { FontAwesome5 } from '@expo/vector-icons';
@@ -17,6 +18,7 @@ import { formatPrice, calculateDiscountedPrice, voteSuggestion, updateProduct, t
 import { useThemeMode } from '../contexts/ThemeContext';
 import { useFavorites } from '../contexts/FavoritesContext';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
+import { showAlert } from '../utils/showAlert';
 
 /**
  * Enhanced Product Item Component with independent tab styles
@@ -45,6 +47,13 @@ const ProductItem = memo(({
   const isAdmin = role?.toLowerCase() === 'admin' || role?.toLowerCase() === 'owner';
   const activeEditorMode = isEditorMode && isAdmin && !isClientMode;
 
+  // 📸 Tarjetas pequeñas: pedir la miniatura w600 a Google (lh3) en vez de la
+  // foto completa w1200 (2.7 MB -> 0.96 MB en 12 fotos, ~0.5 s vs ~1 s).
+  // El detalle conserva la URL completa original (product.imagen).
+  const cardImageUri = product.imagen?.includes('googleusercontent.com')
+    ? product.imagen.replace(/=w\d+$/, '=w600')
+    : product.imagen;
+
   const handleVote = async (type) => {
     try {
       const currentCount = type === 'like' ? (product.likes || 0) : (product.dislikes || 0);
@@ -54,6 +63,23 @@ const ProductItem = memo(({
       }
     } catch (error) {
       console.error('Error in handleVote:', error);
+    }
+  };
+
+  // 🔗 Modo editor: abrir la URL real de la imagen para saber si está activa.
+  const handleOpenImageUrl = async (e) => {
+    if (e && e.stopPropagation) e.stopPropagation();
+    const uri = product.imagen;
+    if (!uri || uri.startsWith('data:')) {
+      showAlert('Sin enlace', uri ? 'Esta imagen aún no tiene URL (es una imagen local sin subir).' : 'Este producto no tiene imagen asignada.');
+      return;
+    }
+    try {
+      if (await Linking.canOpenURL(uri)) await Linking.openURL(uri);
+      else showAlert('Enlace no válido', 'No hay una aplicación capaz de abrir este enlace.');
+    } catch (err) {
+      console.warn('[IMG] No se pudo abrir la URL:', uri, err?.message);
+      showAlert('No se pudo abrir', 'La URL de la imagen no respondió o no es válida.');
     }
   };
 
@@ -205,6 +231,11 @@ const ProductItem = memo(({
       shadowOpacity: 0.2,
       shadowRadius: 2,
       elevation: 3,
+    },
+    openImageUrlBtn: {
+      top: 42,
+      backgroundColor: 'rgba(41,128,185,0.9)',
+      zIndex: 26,
     },
     outOfStockContainer: { opacity: 0.8 },
     outOfStockImage: { opacity: 0.5 },
@@ -362,7 +393,7 @@ const ProductItem = memo(({
     return (
     <>
       <Image 
-        source={product.imagen ? { uri: product.imagen } : require('../assets/logo.png')}
+        source={cardImageUri ? { uri: cardImageUri } : require('../assets/logo.png')}
         placeholder={require('../assets/logo.png')}
         style={[
           styles.image, 
@@ -373,6 +404,7 @@ const ProductItem = memo(({
         contentFit="cover"
         transition={300}
         cachePolicy="memory-disk"
+        {...(Platform.OS === 'web' ? { referrerPolicy: 'no-referrer' } : {})}
         onError={(err) => {
           console.warn(`[IMG ERROR] Falló la carga de imagen para "${product.nombre}"! URL intentada: ${product.imagen}`);
           console.warn(`[IMG ERROR Detalles]:`, err);
@@ -412,6 +444,17 @@ const ProductItem = memo(({
             size={12}
             color={isFavorite(product.id || product.ID_Producto || product.id_producto) ? '#E74C3C' : '#95A5A6'}
           />
+        </TouchableOpacity>
+      )}
+
+      {/* 🔗 Solo modo editor: comprobar si la URL de la imagen está activa */}
+      {activeEditorMode && (
+        <TouchableOpacity
+          style={[styles.favoriteItemBtn, styles.openImageUrlBtn]}
+          onPress={handleOpenImageUrl}
+          activeOpacity={0.7}
+        >
+          <FontAwesome5 name="external-link-alt" size={12} color="#FFF" />
         </TouchableOpacity>
       )}
 

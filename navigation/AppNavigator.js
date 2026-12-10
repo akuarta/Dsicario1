@@ -10,6 +10,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useUser } from '../contexts/UserContext';
 import { ProductsContext, useCart } from '../contexts/AppContext';
+import { markHomeReady, whenHomeReady } from '../utils/apiCore';
 
 import InicioStack from './InicioStack';
 import CartStack from './CartStack';
@@ -22,7 +23,7 @@ import StaffModeScreen from '../screens/StaffModeScreen';
 import ProfileDrawerContent from '../components/ProfileDrawerContent';
 import DeliveryTrackingScreen from '../screens/DeliveryTrackingScreen';
 import ProductDetailScreen from '../screens/ProductDetailScreen';
-import FullLoadingScreen from '../components/FullLoadingScreen';
+import LoadingModal from '../components/LoadingModal';
 import { CustomTabBar } from '../components/CustomTabBar';
 import FloatingCartButton from '../components/FloatingCartButton';
 import LoginScreen from '../screens/LoginScreen';
@@ -135,6 +136,8 @@ const MainTabs = () => {
   const { colors } = useTheme();
   const { role, isClientMode } = useUser();
   const { activeStaffMode } = useCart();
+
+  useEffect(() => { markHomeReady(); }, []);
   const roleLow = role ? role.toLowerCase() : '';
   
   const isCocina = roleLow.includes('cocina') || roleLow.includes('cosina');
@@ -325,7 +328,17 @@ const AppNavigator = () => {
     setRoleReady(true);
   }, [authLoading, isAuthenticated]);
 
-  const isLoading = authLoading || !roleReady;
+  // Pantalla de carga: se mantiene hasta que Inicio esta realmente
+  // listo (auth + rol + productos cargados) con un piso minimo de
+  // 2.5s para ver el cuchillo cortar en bucle. Si algo no carga (red),
+  // el cuchillo sigue siempre — nunca se pasa a negro.
+  const [minLoadingDone, setMinLoadingDone] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setMinLoadingDone(true), 2500);
+    return () => clearTimeout(t);
+  }, []);
+
+  const isLoading = authLoading || !roleReady || productsLoading || !minLoadingDone;
 
   useEffect(() => {
     // Check for updates on mount (if not in loading state)
@@ -334,12 +347,26 @@ const AppNavigator = () => {
     }
   }, [isLoading]);
 
-  if (isLoading) return <FullLoadingScreen />;
+  // La pantalla de carga va como OVERLAY sobre el arbol principal:
+  // este monta debajo mientras tanto y el modal solo se retira
+  // cuando auth/rol/productos estan listos Y Inicio ya monto y pinto
+  // (homeReady). Asi nunca se ve el negro entre la carga y el Inicio.
+  const [homeReady, setHomeReady] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    let t;
+    whenHomeReady().then(() => {
+      t = setTimeout(() => { if (alive) setHomeReady(true); }, 300);
+    });
+    return () => { alive = false; if (t) clearTimeout(t); };
+  }, []);
+
+  const showLoadingOverlay = isLoading || (isAuthenticated && !homeReady);
 
   return (
     <KeyboardAvoidingView
       style={{ flex: 1 }}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
     >
       <NavigationContainer theme={darkMode ? DarkTheme : DefaultTheme} linking={linking}>
@@ -354,6 +381,7 @@ const AppNavigator = () => {
           )}
         </Stack.Navigator>
       </NavigationContainer>
+      <LoadingModal visible={showLoadingOverlay} />
     </KeyboardAvoidingView>
   );
 };

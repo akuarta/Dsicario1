@@ -19,7 +19,7 @@ import { useThemeMode } from '../contexts/ThemeContext';
 import { useCart } from '../contexts/AppContext';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
 import { TextInput, Modal, ActivityIndicator } from 'react-native';
-import { saveUser } from '../utils/api';
+import { saveUser, getOrderSaveMode, setOrderSaveMode } from '../utils/api';
 import Constants from 'expo-constants';
 import UpdateService from '../utils/UpdateService';
 import NotificationService from '../utils/notificationService';
@@ -56,6 +56,33 @@ const ConfigScreen = () => {
     return true;
   };
   const [notifications, setNotifications] = useState(getInitialNotifState);
+  const [saveLocalOnly, setSaveLocalOnly] = useState(false);
+  useEffect(() => {
+    getOrderSaveMode().then((m) => setSaveLocalOnly(m === 'local')).catch(() => {});
+  }, []);
+  const handleSaveModeToggle = async (val) => {
+    if (!val) {
+      // Activar sincronizado: avisar que guardar y limpiar tardaran mas
+      showAlert(
+        'Modo sincronizado',
+        'Guardar en tu cuenta y limpiar el historial tardará más: cada operación se comunica con el servidor (hoja) y puede demorar varios segundos por pedido. En modo solo local es inmediato en este aparato.\n\n¿Activar el modo sincronizado?',
+        [
+          { text: 'Cancelar', style: 'cancel' },
+          {
+            text: 'Sincronizar',
+            onPress: async () => {
+              setSaveLocalOnly(false);
+              await setOrderSaveMode('cuenta');
+            },
+          },
+        ]
+      );
+      return;
+    }
+    setSaveLocalOnly(true);
+    await setOrderSaveMode('local');
+    showAlert('Guardado de pedidos', 'Los pedidos nuevos se guardarán SOLO en este aparato (no subirán a la hoja ni se verán en otros aparatos).');
+  };
   const { businessInfo } = useCart();
   const [isCheckingUpdates, setIsCheckingUpdates] = useState(false);
   const insets = useSafeAreaInsets();
@@ -235,6 +262,13 @@ const ConfigScreen = () => {
             icon="bell" 
             title="Notificaciones" 
             onPress={() => navigation.navigate('Notifications')} 
+          />
+          <SettingItem
+            icon="save"
+            title={saveLocalOnly ? 'Pedidos: solo este aparato' : 'Pedidos: en mi cuenta'}
+            isSwitch
+            value={saveLocalOnly}
+            onPress={handleSaveModeToggle}
           />
 
           {/* Token FCM debug */}

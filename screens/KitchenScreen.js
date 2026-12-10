@@ -37,7 +37,6 @@ const KitchenScreen = ({ navigation }) => {
   } = useDataSync();
   const [refreshing, setRefreshing] = useState(false);
   const [updatingOrderId, setUpdatingOrderId] = useState(null);
-
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await syncAllData();

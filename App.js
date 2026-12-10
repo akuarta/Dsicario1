@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Platform, Text } from 'react-native';
+import { Platform, Text, View, Image } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 // ✅ Importar logger al inicio para monkey-patch console.log
 // antes de cualquier otro módulo, para capturar todos los logs.
@@ -18,12 +18,25 @@ import { getThemeColors } from './theme/theme';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useKeepAwake } from 'expo-keep-awake';
 import RiderProposalOverlay from './components/RiderProposalOverlay';
+import CuttingKnifeLoader from './components/ui/CuttingKnifeLoader';
 import BrowserNotificationBanner from './components/BrowserNotificationBanner';
 import OnboardingTutorial, { hasSeenOnboarding } from './components/OnboardingTutorial';
 
 // Reanimated 3 Web fix
 if (Platform.OS === 'web') {
   global._WORKLET = false;
+}
+
+// 🖼️ Web: Google (lh3) devuelve 429 si el Referer es localhost. Sin referer
+// responde la imagen (200). Se fija la política antes de montar pantallas,
+// así cubre <img> y fondos CSS de todas las imágenes del sitio.
+if (Platform.OS === 'web' && typeof document !== 'undefined' && document.head) {
+  if (!document.querySelector('meta[name="referrer"]')) {
+    const referrerMeta = document.createElement('meta');
+    referrerMeta.setAttribute('name', 'referrer');
+    referrerMeta.setAttribute('content', 'no-referrer');
+    document.head.appendChild(referrerMeta);
+  }
 }
 
 // Tope global de escala de fuente del sistema.
@@ -47,7 +60,18 @@ const AppContent = () => {
     hasSeenOnboarding().then(seen => setShowOnboarding(!seen));
   }, []);
 
-  if (showOnboarding === null) return null; // Loading
+  // Mientras se lee el onboarding NO devolver pantalla vacía (blanco):
+  // mostrar el mismo splash oscuro/logo del arranque nativo.
+  if (showOnboarding === null) {
+    return (
+      <View style={{ flex: 1, backgroundColor: darkMode ? '#0D0D0D' : '#F8F8F8', justifyContent: 'center', alignItems: 'center' }}>
+        <Image source={require('./assets/app-logo.jpg')} style={{ width: 160, height: 160 }} resizeMode="contain" />
+        <View style={{ marginTop: 20 }}>
+          <CuttingKnifeLoader size={44} />
+        </View>
+      </View>
+    );
+  }
 
   if (showOnboarding) {
     return (

@@ -24,11 +24,14 @@ import { FontAwesome5, Ionicons, MaterialCommunityIcons } from '@expo/vector-ico
 import * as Location from 'expo-location';
 import { useThemeMode } from '../contexts/ThemeContext';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
-import { fetchRiderOrders, fetchRiderStats, updateOrderStatus, pickupOrder, formatPrice, updateDelivery, pingRider, getRouteDetails, getOptimizedMultiStopRoute, decodePolyline } from '../utils/api';
+import { fetchRiderOrders, fetchRiderStats, updateOrderStatus, pickupOrder, formatPrice, updateDelivery, pingRider, getRouteDetails, getOptimizedMultiStopRoute, decodePolyline, mapOrderData } from '../utils/api';
 import { registerForPushNotifications, saveRiderPushToken, setupNotificationResponseListener } from '../utils/notifications';
 import { updateRiderLocation } from '../utils/locationService';
 import { useDataSync } from '../contexts/AppContext';
 import GlassPanel from '../components/GlassPanel';
+import TratoCard from '../components/ui/TratoCard';
+import { fetchSheetRows, gasPost } from '../utils/apiCore';
+import { getProposalAgeMs, CHECKOUT_TTL_MS } from '../utils/checkoutSession';
 import { LinearGradient } from 'expo-linear-gradient';
 import { darkMapStyle, lightMapStyle } from '../constants/MapStyles';
 const MapView = Platform.OS !== 'web' ? require('react-native-maps').default : null;
@@ -65,7 +68,54 @@ const RiderScreen = ({ navigation, route }) => {
   const isFocused = useIsFocused();
   const { darkMode } = useThemeMode();
   const colors = getThemeColors(darkMode);
-  const riderId = route.params?.riderId || contextUserId || 'DLV01'; 
+  const riderId = route.params?.riderId || contextUserId || 'DLV01';
+  const [riderTratos, setRiderTratos] = useState([]);
+  const expiredTratosRef = useRef(new Set());
+  const loadRiderTratos = useCallback(async () => {
+    try {
+      const rows = await fetchSheetRows('Tratos');
+      const mine = (rows || []).filter(r => {
+        const rid = String(r.id_rider || r.ID_Rider || '').trim();
+        if (rid && riderId && rid.toLowerCase() === String(riderId).toLowerCase()) return true;
+        const em = String(r.email || r.Email || '').trim().toLowerCase();
+        return !!em && !!user?.email && em === String(user.email).trim().toLowerCase();
+      });
+      // Trato aceptado sin pedido formal y vencido = el cliente perdio
+      // el pedido (app cerrada/sin reanudar): cancelarlo en el servidor
+      // y recien entonces reflejarlo aqui; el rider deja de esperar.
+      for (const r of mine) {
+        const st = String(r.estado || r.Estado || '').toLowerCase().trim();
+        const formal = String(r.id_pedido_formal || r.ID_Pedido_Formal || '').trim();
+        const tid = String(r.id_pedido || r.ID_Pedido || r.id_trato || r.ID_Trato || '').trim();
+        if ((st !== 'aceptado' && st !== 'accepted') || formal || !/^ORD-/i.test(tid)) continue;
+        if (expiredTratosRef.current.has(tid)) continue;
+        const age = getProposalAgeMs({ id: tid, fecha: r.fecha || r.Fecha, hora: r.entrada || r.Entrada });
+        if (age == null || age <= CHECKOUT_TTL_MS) continue;
+        expiredTratosRef.current.add(tid);
+        try {
+          const res = await gasPost({
+            action: 'UPSERT',
+            sheet: 'Tratos',
+            idField: 'ID_Trato',
+            data: { ...r, ID_Trato: String(r.id_trato || r.ID_Trato || tid), Estado: 'cancelado' },
+          });
+          if (res?.success === false) throw new Error(res.message || 'UPSERT fallo');
+          r.estado = 'cancelado';
+          r.Estado = 'cancelado';
+          console.warn('[Tratos] Trato abandonado cancelado:', tid);
+          if (Platform.OS !== 'web') {
+            const { ToastAndroid } = require('react-native');
+            ToastAndroid.show(`Trato cancelado — Pedido #${tid.slice(-6)}`, ToastAndroid.LONG);
+          }
+        } catch (e) {
+          expiredTratosRef.current.delete(tid);
+          console.warn('[Tratos] expiracion fallo:', e?.message || e);
+        }
+      }
+      setRiderTratos(mine.map(r => mapOrderData(r)));
+    } catch (e) { console.warn('[Tratos] load fallo:', e?.message || e); }
+  }, [riderId, user?.email]);
+  useEffect(() => { loadRiderTratos(); }, [loadRiderTratos]); 
   const [orders, setOrders] = useState([]);
   const [stats, setStats] = useState({ 
     cartera: 0, 
@@ -458,9 +508,9 @@ const RiderScreen = ({ navigation, route }) => {
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await loadData(true);
+    await Promise.all([loadData(true), loadRiderTratos()]);
     setRefreshing(false);
-  }, []);
+  }, [loadRiderTratos]);
 
   const toggleAvailability = async (value) => {
     try {
@@ -485,7 +535,10 @@ const RiderScreen = ({ navigation, route }) => {
   };
 
   const filteredOrders = useMemo(() => {
-    return orders.filter(o => {
+    // Solo pedidos formalizados (PED…): las propuestas temporales
+    // (ORD-…) aun sin aceptar/pagar no son recogidas ni entregas.
+    const formalOrders = orders.filter(o => /^PED/i.test(String(o.ID_Pedido || o.id || '')));
+    return formalOrders.filter(o => {
       const status = String(o.estado || '').toLowerCase().trim();
       if (activeTab === 'ready') {
         return ['pending', 'accepted', 'ready', 'listo'].includes(status);
@@ -649,7 +702,7 @@ const RiderScreen = ({ navigation, route }) => {
     tabContainer: { flexDirection: 'row', paddingHorizontal: spacing.md, marginTop: -15, zIndex: 10 },
     tab: { flex: 1, flexShrink: 1, minWidth: 0, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, paddingVertical: 8, paddingHorizontal: 2, marginHorizontal: 2, borderRadius: 15, gap: 2, elevation: 4, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 3 },
     activeTab: { borderBottomWidth: 3, borderBottomColor: colors.primary },
-    tabText: { fontSize: 9, color: colors.text.secondary, flexShrink: 1 },
+    tabText: { fontSize: 9, color: colors.text.secondary, flexShrink: 1, textAlign: 'center' },
     badgeCount: { backgroundColor: colors.primary, paddingHorizontal: 6, borderRadius: 10, marginLeft: 4 },
     badgeText: { color: '#FFF', fontSize: 9, fontWeight: 'bold' },
     content: { flex: 1, padding: spacing.md },
@@ -833,20 +886,20 @@ const RiderScreen = ({ navigation, route }) => {
 
             <View style={{ flex: 1 }}>
               <View style={styles.cardHeader}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, minWidth: 0 }}>
                   <View style={styles.idBadge}><Text style={styles.orderId}>#{String(item.id).slice(-4)}</Text></View>
                   <View style={[styles.typeBadge, { backgroundColor: (item.tipo || item.Tipo) ? colors.primary + '20' : colors.text.disabled + '20' }]}>
-                    <Text style={[styles.typeText, { color: (item.tipo || item.Tipo) ? colors.primary : colors.text.disabled }]}>
+                    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.typeText, { color: (item.tipo || item.Tipo) ? colors.primary : colors.text.disabled }]}>
                       {String(item.tipo || item.Tipo || 'DESCONOCIDO').toUpperCase()}
                     </Text>
                   </View>
                 </View>
-                <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={styles.orderTotal}>{formatPrice(item.Total || item.total)}</Text>
+                <View style={{ alignItems: 'flex-end', flexShrink: 1, minWidth: 0, marginLeft: 8 }}>
+                  <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={styles.orderTotal}>{formatPrice(item.Total || item.total)}</Text>
                   {item.envio > 0 && (
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                       <FontAwesome5 name="motorcycle" size={10} color={colors.success} />
-                      <Text style={{ color: colors.success, fontSize: 12, fontWeight: '700' }}>+{formatPrice(item.envio)}</Text>
+                      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={{ color: colors.success, fontSize: 12, fontWeight: '700' }}>+{formatPrice(item.envio)}</Text>
                     </View>
                   )}
                 </View>
@@ -993,23 +1046,28 @@ const RiderScreen = ({ navigation, route }) => {
         </View>
       </LinearGradient>
       <View style={styles.tabContainer}>
+        <TouchableOpacity style={[styles.tab, activeTab === 'tratos' && styles.activeTab]} onPress={() => setActiveTab('tratos')}>
+          <FontAwesome5 name="handshake" size={16} color={activeTab === 'tratos' ? colors.primary : colors.text.secondary} />
+          <Text style={[styles.tabText, activeTab === 'tratos' && { color: colors.primary, fontWeight: 'bold' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>TRATOS</Text>
+          {riderTratos.length > 0 && <View style={styles.badgeCount}><Text style={styles.badgeText}>{riderTratos.length}</Text></View>}
+        </TouchableOpacity>
         <TouchableOpacity style={[styles.tab, activeTab === 'ready' && styles.activeTab]} onPress={() => setActiveTab('ready')}>
           <MaterialCommunityIcons name="package-variant" size={16} color={activeTab === 'ready' ? colors.primary : colors.text.secondary} />
-          <Text style={[styles.tabText, activeTab === 'ready' && { color: colors.primary, fontWeight: 'bold' }]} numberOfLines={1}>RECOGER</Text>
-          {orders.filter(o => ['pending', 'accepted', 'ready', 'listo'].includes(o.estado)).length > 0 && <View style={styles.badgeCount}><Text style={styles.badgeText}>{orders.filter(o => ['pending', 'accepted', 'ready', 'listo'].includes(o.estado)).length}</Text></View>}
+          <Text style={[styles.tabText, activeTab === 'ready' && { color: colors.primary, fontWeight: 'bold' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>RECOGER</Text>
+          {orders.filter(o => /^PED/i.test(String(o.ID_Pedido || o.id || '')) && ['pending', 'accepted', 'ready', 'listo'].includes(o.estado)).length > 0 && <View style={styles.badgeCount}><Text style={styles.badgeText}>{orders.filter(o => /^PED/i.test(String(o.ID_Pedido || o.id || '')) && ['pending', 'accepted', 'ready', 'listo'].includes(o.estado)).length}</Text></View>}
         </TouchableOpacity>
         <TouchableOpacity style={[styles.tab, activeTab === 'on_the_way' && styles.activeTab]} onPress={() => setActiveTab('on_the_way')}>
           <MaterialCommunityIcons name="truck-delivery" size={16} color={activeTab === 'on_the_way' ? colors.primary : colors.text.secondary} />
-          <Text style={[styles.tabText, activeTab === 'on_the_way' && { color: colors.primary, fontWeight: 'bold' }]} numberOfLines={1}>EN CAMINO</Text>
-          {orders.filter(o => o.estado === 'on_the_way').length > 0 && <View style={styles.badgeCount}><Text style={styles.badgeText}>{orders.filter(o => o.estado === 'on_the_way').length}</Text></View>}
+          <Text style={[styles.tabText, activeTab === 'on_the_way' && { color: colors.primary, fontWeight: 'bold' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>EN CAMINO</Text>
+          {orders.filter(o => /^PED/i.test(String(o.ID_Pedido || o.id || '')) && o.estado === 'on_the_way').length > 0 && <View style={styles.badgeCount}><Text style={styles.badgeText}>{orders.filter(o => /^PED/i.test(String(o.ID_Pedido || o.id || '')) && o.estado === 'on_the_way').length}</Text></View>}
         </TouchableOpacity>
         <TouchableOpacity style={[styles.tab, activeTab === 'route' && styles.activeTab]} onPress={() => setActiveTab('route')}>
           <MaterialCommunityIcons name="map-marker-path" size={16} color={activeTab === 'route' ? colors.primary : colors.text.secondary} />
-          <Text style={[styles.tabText, activeTab === 'route' && { color: colors.primary, fontWeight: 'bold' }]} numberOfLines={1}>RUTA</Text>
+          <Text style={[styles.tabText, activeTab === 'route' && { color: colors.primary, fontWeight: 'bold' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>RUTA</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[styles.tab, activeTab === 'delivered' && styles.activeTab]} onPress={() => setActiveTab('delivered')}>
           <MaterialCommunityIcons name="history" size={16} color={activeTab === 'delivered' ? colors.primary : colors.text.secondary} />
-          <Text style={[styles.tabText, activeTab === 'delivered' && { color: colors.primary, fontWeight: 'bold' }]} numberOfLines={1}>HISTORIAL</Text>
+          <Text style={[styles.tabText, activeTab === 'delivered' && { color: colors.primary, fontWeight: 'bold' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>HISTORIAL</Text>
         </TouchableOpacity>
       </View>
       <View style={styles.content}>
@@ -1185,6 +1243,8 @@ const RiderScreen = ({ navigation, route }) => {
                 </View>
               )}
             </View>
+          ) : activeTab === 'tratos' ? (
+            <FlatList data={riderTratos} renderItem={({ item }) => <TratoCard item={item} />} keyExtractor={(item, index) => item?.ID_Pedido || item?.id || `trato-${index}`} contentContainerStyle={styles.listContainer} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />} ListEmptyComponent={<View style={styles.emptyContainer}><Ionicons name="document-text-outline" size={80} color={colors.border} /><Text style={styles.emptyText}>Sin tratos archivados.</Text></View>} />
           ) : (
             <FlatList data={filteredOrders} renderItem={renderOrderItem} keyExtractor={(item, index) => item?.id?.toString() || `fallback-${index}`} contentContainerStyle={styles.listContainer} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />} ListEmptyComponent={<View style={styles.emptyContainer}><Ionicons name="bicycle-outline" size={80} color={colors.border} /><Text style={styles.emptyText}>Sin entregas activas.</Text></View>} />
           )

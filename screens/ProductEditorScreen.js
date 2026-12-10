@@ -12,7 +12,8 @@ import {
   Switch,
   Image,
   Platform,
-  Modal
+  Modal,
+  Linking
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5, Ionicons } from '@expo/vector-icons';
@@ -118,6 +119,22 @@ const ProductEditorScreen = ({ navigation, route }) => {
     if (!result.canceled) {
       const base64Img = `data:image/jpeg;base64,${result.assets[0].base64}`;
       handleInputChange('imagen', base64Img);
+    }
+  };
+
+  // 🔗 Abrir la URL real de la imagen para comprobar si está activa.
+  const handleOpenImageUrl = async () => {
+    const uri = formData.imagen;
+    if (!uri || uri.startsWith('data:')) {
+      showAlert('Sin enlace', uri ? 'Esta imagen aún no tiene URL (es una imagen local sin subir).' : 'Este producto no tiene imagen asignada.');
+      return;
+    }
+    try {
+      if (await Linking.canOpenURL(uri)) await Linking.openURL(uri);
+      else showAlert('Enlace no válido', 'No hay una aplicación capaz de abrir este enlace.');
+    } catch (e) {
+      console.warn('[IMG] No se pudo abrir la URL:', uri, e?.message);
+      showAlert('No se pudo abrir', 'La URL de la imagen no respondió o no es válida.');
     }
   };
 
@@ -501,6 +518,23 @@ const ProductEditorScreen = ({ navigation, route }) => {
     urlIcon: {
       marginRight: 8,
     },
+    openImageUrlBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginTop: 12,
+      paddingVertical: 10,
+      paddingHorizontal: 15,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.primary,
+      alignSelf: 'flex-start',
+    },
+    openImageUrlText: {
+      color: colors.primary,
+      fontWeight: 'bold',
+      fontSize: 13,
+    },
     urlInput: {
       flex: 1,
       fontSize: 13,
@@ -635,6 +669,11 @@ const ProductEditorScreen = ({ navigation, route }) => {
               />
             </View>
           </View>
+
+          <TouchableOpacity style={styles.openImageUrlBtn} onPress={handleOpenImageUrl} activeOpacity={0.7}>
+            <FontAwesome5 name="external-link-alt" size={14} color={colors.primary} />
+            <Text style={styles.openImageUrlText}>Abrir enlace de la imagen</Text>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.fieldGroup}>

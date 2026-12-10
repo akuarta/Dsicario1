@@ -84,6 +84,14 @@ const DeliveryTrackingScreen = ({ navigation, route }) => {
   // Ubicaciones
   const storeLocation = CONFIG.STORE_LOCATION;
   
+  // Nombre real del repartidor asignado (del servidor). Sin datos
+  // reales NO se inventa ninguno: la tarjeta simplemente no aparece.
+  const riderNameReal = [orderDetails?.nombre, orderDetails?.apellido]
+    .map(s => String(s || '').trim()).filter(Boolean).join(' ') || null;
+  const riderInitials = riderNameReal
+    ? riderNameReal.split(/\s+/).slice(0, 2).map(w => w[0].toUpperCase()).join('')
+    : '';
+
   const tipoEntrega = (orderDetails?.tipo || 'Domicilio').toLowerCase();
   const isDelivery = tipoEntrega === 'domicilio' || tipoEntrega === 'delivery' || tipoEntrega === 'envio' || tipoEntrega === 'envío';
 
@@ -642,19 +650,23 @@ const DeliveryTrackingScreen = ({ navigation, route }) => {
               );
             })}
           </View>
-          {isDelivery && (
+          {isDelivery && riderNameReal && (
             <GlassPanel intensity={20} style={styles.riderCard}>
               <View style={styles.riderAvatarContainer}>
-                <Image source={{ uri: 'https://images.unsplash.com/photo-1599566150163-29194dcaad36?auto=format&fit=crop&w=150&q=80' }} style={styles.riderAvatar} />
+                <View style={[styles.riderAvatar, { backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' }]}>
+                  <Text style={{ color: '#FFF', fontWeight: '800', fontSize: 16 }}>{riderInitials}</Text>
+                </View>
                 <View style={[styles.riderStatusDot, { backgroundColor: colors.success }]} />
               </View>
               <View style={styles.riderInfo}>
                 <Text style={styles.riderLabel}>TU REPARTIDOR</Text>
-                <Text style={styles.riderName}>{orderDetails?.nombre || 'Juan'} {orderDetails?.apellido || 'Pérez'}</Text>
-                <View style={styles.riderPhoneRow}>
-                  <FontAwesome5 name="motorcycle" size={12} color={colors.text.secondary} />
-                  <Text style={styles.riderVehiculo}>{orderDetails?.vehiculo || 'Honda Super Cub'}</Text>
-                </View>
+                <Text style={[styles.riderName]} numberOfLines={1}>{riderNameReal}</Text>
+                {!!orderDetails?.vehiculo && (
+                  <View style={styles.riderPhoneRow}>
+                    <FontAwesome5 name="motorcycle" size={12} color={colors.text.secondary} />
+                    <Text style={styles.riderVehiculo}>{orderDetails.vehiculo}</Text>
+                  </View>
+                )}
                 <View style={styles.premiumRatingRow}>
                   <View style={styles.premiumRatingItem}>
                     <FontAwesome5 name="star" size={10} color={colors.warning} solid />
@@ -664,18 +676,22 @@ const DeliveryTrackingScreen = ({ navigation, route }) => {
                   </View>
                   <View style={styles.ratingSeparator} />
                   <Text style={styles.deliveriesText}>
-                    {riderRatingData?.cantidad ? `${riderRatingData.cantidad} pedidos` : 'Nuevo'}
+                    {riderRatingData?.cantidad ? `${riderRatingData.cantidad} pedidos` : 'Sin calificaciones aún'}
                   </Text>
                 </View>
               </View>
               <View style={styles.riderActions}>
-                <TouchableOpacity style={[styles.actionButton, { backgroundColor: colors.primary }]} onPress={() => Linking.openURL(`tel:${orderDetails?.telefono}`)} activeOpacity={0.7}><FontAwesome5 name="phone" size={16} color="#FFF" /></TouchableOpacity>
-                <TouchableOpacity style={[styles.actionButton, { backgroundColor: '#25D366', marginTop: 12 }]} onPress={() => Linking.openURL(`https://wa.me/${orderDetails?.whatsapp?.replace(/\D/g,'')}`)} activeOpacity={0.7}><FontAwesome5 name="whatsapp" size={18} color="#FFF" /></TouchableOpacity>
+                {!!orderDetails?.telefono && (
+                  <TouchableOpacity style={[styles.actionButton, { backgroundColor: colors.primary }]} onPress={() => Linking.openURL(`tel:${orderDetails.telefono}`)} activeOpacity={0.7}><FontAwesome5 name="phone" size={16} color="#FFF" /></TouchableOpacity>
+                )}
+                {!!orderDetails?.whatsapp && (
+                  <TouchableOpacity style={[styles.actionButton, { backgroundColor: '#25D366', marginTop: 12 }]} onPress={() => Linking.openURL(`https://wa.me/${orderDetails.whatsapp.replace(/\D/g, '')}`)} activeOpacity={0.7}><FontAwesome5 name="whatsapp" size={18} color="#FFF" /></TouchableOpacity>
+                )}
                 <TouchableOpacity
                   style={[styles.actionButton, { backgroundColor: '#4285F4', marginTop: 12 }]}
                   onPress={() => navigation.navigate('Chat', {
                     orderId: orderId,
-                    peerName: `${orderDetails?.nombre || 'Repartidor'} ${orderDetails?.apellido || ''}`.trim(),
+                    peerName: riderNameReal,
                     myId: userId || email,
                     myName: username || 'Cliente',
                     myRole: 'cliente',

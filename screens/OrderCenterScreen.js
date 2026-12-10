@@ -1,5 +1,5 @@
 import { showAlert } from '../utils/showAlert';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -17,12 +17,17 @@ import { FontAwesome5 } from '@expo/vector-icons';
 import { useThemeMode } from '../contexts/ThemeContext';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
 import GlassPanel from '../components/GlassPanel';
+import AppButton from '../components/ui/AppButton';
+import ButtonRow from '../components/ui/ButtonRow';
+import TopLoadingBar from '../components/ui/TopLoadingBar';
 import ScannerModal from '../components/ScannerModal';
 import { useDataSync } from '../contexts/AppContext';
 import { useUser } from '../contexts/UserContext';
 import { useAuth } from '../contexts/AuthContext';
 import { updateOrderStatus, deleteOrder } from '../utils/api';
 import { generatePDFBase64 } from '../utils/pdfGenerator';
+import { useFocusEffect } from '@react-navigation/native';
+import { isMineOrder, markOrdersSeen } from '../utils/ordersBadge';
 
 
 const OrderCenterScreen = ({ navigation }) => {
@@ -41,6 +46,17 @@ const OrderCenterScreen = ({ navigation }) => {
   
   // 🛡️ El staff solo tiene acceso total si NO está en "Modo Cliente"
   const isStaff = (isAdmin || isCocina || isMesero) && !isClientMode;
+
+  // Contador del tab PEDIDOS (tipo WhatsApp): al abrir este centro, los
+  // pedidos nuevos visibles pasan a vistos y el contador se limpia.
+  useFocusEffect(
+    useCallback(() => {
+      const visibles = isStaff
+        ? orders
+        : (orders || []).filter((o) => isMineOrder(o, userId, userEmail || authUser?.email));
+      markOrdersSeen(visibles);
+    }, [orders, isStaff, userId, userEmail, authUser?.email])
+  );
 
   const [activeTab, setActiveTab] = useState('pendientes'); // pendientes, preparando, ruta, entregado
   const [searchText, setSearchText] = useState('');
@@ -103,7 +119,7 @@ const OrderCenterScreen = ({ navigation }) => {
   };
 
   const statusMap = {
-    'pendientes': ['pending', 'nuevo'],
+    'pendientes': ['pending', 'pendiente', 'nuevo', 'nueva'],
     'preparando': ['preparing', 'preparando'],
     'listo': ['ready', 'listo'],
     'ruta': ['shipping', 'transito', 'ruta', 'on_the_way'],
@@ -112,7 +128,13 @@ const OrderCenterScreen = ({ navigation }) => {
 
   const filteredOrders = useMemo(() => {
     let result = (orders || []);
-    
+
+    // 🛡️ FAIL-CLOSED: sin identidad confirmada (userId/email vacios en
+    // arranque o cambio de cuenta) el Centro no muestra NADA: jamas
+    // historial compartido por defecto mientras el rol carga.
+    const hasIdentity = !!String(userId || '').trim() || !!String(userEmail || authUser?.email || '').trim();
+    if (!hasIdentity) return [];
+
     // 🛡️ FILTRO DE SEGURIDAD POR ROL
     if (!isStaff) {
       // Si no es personal, solo ve sus propios pedidos
@@ -181,8 +203,9 @@ const OrderCenterScreen = ({ navigation }) => {
   const handleUpdateStatus = async (orderId, newStatus) => {
     setUpdatingOrderId(orderId);
     try {
-      await updateOrderStatus(orderId, newStatus);
-      // Actualización local inmediata para respuesta instantánea
+      const res = await updateOrderStatus(orderId, newStatus);
+      if (!res?.success) throw new Error(res?.message || 'El servidor no confirmó el cambio');
+      // Confirmado por el servidor: recién ahora se refleja en pantalla
       setOrders(prev => prev.map(o => (o.id || o.ID_Orden) === orderId ? { ...o, Estado: newStatus } : o));
       // No alert if it was fast, just move it
     } catch (err) {
@@ -202,12 +225,15 @@ const OrderCenterScreen = ({ navigation }) => {
           text: 'Eliminar', 
           style: 'destructive',
           onPress: async () => {
+            setUpdatingOrderId(orderId);
             try {
               await deleteOrder(orderId);
               setOrders(prev => prev.filter(o => (o.id || o.ID_Orden) !== orderId));
               showAlert('Éxito', 'Pedido eliminado correctamente.');
             } catch (err) {
               showAlert('Error', 'No se pudo eliminar el pedido. Verifica tu conexión.');
+            } finally {
+              setUpdatingOrderId(null);
             }
           }
         }
@@ -297,21 +323,20 @@ const OrderCenterScreen = ({ navigation }) => {
     customerName: { fontSize: 16, fontWeight: 'bold', color: colors.text.primary, marginBottom: 5 },
     orderTotal: { fontSize: 18, fontWeight: 'bold', color: colors.success },
     actionRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
       marginTop: 15,
       borderTopWidth: 1,
       borderTopColor: colors.border,
       paddingTop: 12,
     },
     actionBtn: {
-      paddingHorizontal: 15,
+      paddingHorizontal: 12,
       paddingVertical: 8,
       borderRadius: 10,
       backgroundColor: colors.primary + '15',
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
+      flexShrink: 1,
     },
     actionText: { color: colors.primary, fontWeight: 'bold', fontSize: 12 },
     itemsBrief: {
@@ -337,8 +362,10 @@ const OrderCenterScreen = ({ navigation }) => {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <Text style={styles.orderTime}>{item.Fecha || item.timestamp}</Text>
             {isAdmin && (
-              <TouchableOpacity onPress={() => handleDeleteOrder(id)} style={{ padding: 4, marginLeft: 5 }}>
-                <FontAwesome5 name="trash-alt" size={14} color={colors.error} />
+              <TouchableOpacity onPress={() => handleDeleteOrder(id)} disabled={updatingOrderId === id} style={{ padding: 4, marginLeft: 5 }}>
+                {updatingOrderId === id
+                  ? <ActivityIndicator size="small" color={colors.error} />
+                  : <FontAwesome5 name="trash-alt" size={14} color={colors.error} />}
               </TouchableOpacity>
             )}
           </View>
@@ -359,133 +386,74 @@ const OrderCenterScreen = ({ navigation }) => {
 
         <Text style={styles.orderTotal}>${item.Total || item.total}</Text>
         
-        <View style={styles.actionRow}>
+        <ButtonRow style={styles.actionRow}>
           {!s.includes('cancel') && (
-            <TouchableOpacity 
-              style={styles.actionBtn}
-              onPress={() => navigation.navigate('DeliveryTracking', { orderId: id })}
-            >
-              <FontAwesome5 name="map-marker-alt" size={11} color={colors.primary} />
-              <Text style={styles.actionText}>Rastrear</Text>
-            </TouchableOpacity>
+            <AppButton size="sm" variant="primary" icon="map-marker-alt" title="Rastrear" onPress={() => navigation.navigate('DeliveryTracking', { orderId: id })} />
           )}
 
           {!isStaff && (s === 'ready' || s === 'on_the_way' || s === 'shipping' || s === 'transito' || s === 'ruta') && (
-            <TouchableOpacity 
-              style={[styles.actionBtn, { backgroundColor: colors.success + '20' }]}
-              onPress={() => {
-                setScannedOrderId(id);
-                setScanned(false);
-                setScannerVisible(true);
-              }}
-            >
-              <FontAwesome5 name="qrcode" size={11} color={colors.success} />
-              <Text style={[styles.actionText, { color: colors.success }]}>Recibir</Text>
-            </TouchableOpacity>
+            <AppButton size="sm" variant="success" icon="qrcode" title="Recibir" onPress={() => {
+              setScannedOrderId(id);
+              setScanned(false);
+              setScannerVisible(true);
+            }} />
           )}
 
           {/* 🧾 BOTÓN DE RECIBO — Solo para staff */}
           {isStaff && (
-            <TouchableOpacity
-              style={[styles.actionBtn, { backgroundColor: colors.warning + '20', flexDirection: 'row', alignItems: 'center', gap: 5 }]}
-              onPress={() => handleGenerateReceipt(item)}
-              disabled={loadingReceiptId === id}
-            >
-              {loadingReceiptId === id
-                ? <ActivityIndicator size="small" color={colors.warning} />
-                : <FontAwesome5 name="file-invoice" size={11} color={colors.warning} />
-              }
-              <Text style={[styles.actionText, { color: colors.warning }]}>Recibo</Text>
-            </TouchableOpacity>
+            <AppButton size="sm" variant="warning" icon="file-invoice" title="Recibo" loading={loadingReceiptId === id} disabled={loadingReceiptId === id} onPress={() => handleGenerateReceipt(item)} />
           )}
           
           {activeTab === 'pendientes' && isStaff && (
-            <TouchableOpacity 
-              style={[styles.actionBtn, { backgroundColor: colors.success + '15' }]}
-              onPress={() => handleUpdateStatus(id, 'preparing')}
-              disabled={updatingOrderId === id}
-            >
-              {updatingOrderId === id ? <ActivityIndicator size="small" color={colors.success} /> : <Text style={[styles.actionText, { color: colors.success }]}>Preparar</Text>}
-            </TouchableOpacity>
+            <AppButton size="sm" variant="success" title="Preparar" loading={updatingOrderId === id} disabled={updatingOrderId === id} onPress={() => handleUpdateStatus(id, 'preparing')} />
           )}
 
           {activeTab === 'preparando' && isStaff && (
-            <TouchableOpacity 
-              style={[styles.actionBtn, { backgroundColor: colors.success + '15' }]}
-              onPress={() => handleUpdateStatus(id, 'ready')}
-              disabled={updatingOrderId === id}
-            >
-              {updatingOrderId === id ? <ActivityIndicator size="small" color={colors.success} /> : <Text style={[styles.actionText, { color: colors.success }]}>Marcar Listo</Text>}
-            </TouchableOpacity>
+            <AppButton size="sm" variant="success" title="Marcar Listo" loading={updatingOrderId === id} disabled={updatingOrderId === id} onPress={() => handleUpdateStatus(id, 'ready')} />
           )}
 
           {/* ❌ BOTÓN DE CANCELACIÓN — Disponible en estados iniciales */}
           {(activeTab === 'pendientes' || activeTab === 'preparando' || activeTab === 'listo') && isStaff && (
-            <TouchableOpacity 
-              style={[styles.actionBtn, { backgroundColor: colors.error + '15' }]}
-              onPress={() => {
-                showAlert(
-                  "Cancelar Pedido",
-                  "¿Quién cancela el pedido?",
-                  [
-                    { text: "Repartidor (Sin Pago)", onPress: () => handleUpdateStatus(id, 'cancelled') },
-                    { text: "Cliente (Lista Negra)", onPress: () => handleUpdateStatus(id, 'cancelado_cliente') },
-                    { text: "Volver", style: "cancel" }
-                  ]
-                );
-              }}
-            >
-              <Text style={[styles.actionText, { color: colors.error }]}>Cancelar</Text>
-            </TouchableOpacity>
+            <AppButton size="sm" variant="error" title="Cancelar" onPress={() => {
+              showAlert(
+                "Cancelar Pedido",
+                "¿Quién cancela el pedido?",
+                [
+                  { text: "Repartidor (Sin Pago)", onPress: () => handleUpdateStatus(id, 'cancelled') },
+                  { text: "Cliente (Lista Negra)", onPress: () => handleUpdateStatus(id, 'cancelado_cliente') },
+                  { text: "Volver", style: "cancel" }
+                ]
+              );
+            }} />
           )}
 
           {activeTab === 'listo' && isStaff && (
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              {(String(item.Tipo || item.tipo || '').toLowerCase() === 'domicilio' || String(item.Tipo || item.tipo || '').toLowerCase() === 'delivery') ? (
-                <TouchableOpacity 
-                  style={[styles.actionBtn, { backgroundColor: colors.primary + '15' }]}
-                  onPress={() => {
-                    confirmAction(
-                      '¿Deseas enviar este pedido? Asegúrate de que sea el cliente correcto.',
-                      () => handleUpdateStatus(id, 'on_the_way')
-                    );
-                  }}
-                  disabled={updatingOrderId === id}
-                >
-                  {updatingOrderId === id ? <ActivityIndicator size="small" color={colors.primary} /> : <Text style={[styles.actionText, { color: colors.primary }]}>Enviar Pedido</Text>}
-                </TouchableOpacity>
-              ) : (
-                <TouchableOpacity 
-                  style={[styles.actionBtn, { backgroundColor: colors.success + '15' }]}
-                  onPress={() => {
-                    confirmAction(
-                      '¿Deseas entregar este pedido? Asegúrate de que sea el cliente correcto.',
-                      () => handleUpdateStatus(id, 'delivered')
-                    );
-                  }}
-                  disabled={updatingOrderId === id}
-                >
-                  {updatingOrderId === id ? <ActivityIndicator size="small" color={colors.success} /> : <Text style={[styles.actionText, { color: colors.success }]}>Entregar al Cliente</Text>}
-                </TouchableOpacity>
-              )}
-            </View>
+            (String(item.Tipo || item.tipo || '').toLowerCase() === 'domicilio' || String(item.Tipo || item.tipo || '').toLowerCase() === 'delivery') ? (
+              <AppButton size="sm" variant="primary" title="Enviar Pedido" loading={updatingOrderId === id} disabled={updatingOrderId === id} onPress={() => {
+                confirmAction(
+                  '¿Deseas enviar este pedido? Asegúrate de que sea el cliente correcto.',
+                  () => handleUpdateStatus(id, 'on_the_way')
+                );
+              }} />
+            ) : (
+              <AppButton size="sm" variant="success" title="Entregar al Cliente" loading={updatingOrderId === id} disabled={updatingOrderId === id} onPress={() => {
+                confirmAction(
+                  '¿Deseas entregar este pedido? Asegúrate de que sea el cliente correcto.',
+                  () => handleUpdateStatus(id, 'delivered')
+                );
+              }} />
+            )
           )}
 
           {activeTab === 'ruta' && isStaff && (
-            <TouchableOpacity 
-              style={[styles.actionBtn, { backgroundColor: colors.success + '15' }]}
-              onPress={() => {
-                confirmAction(
-                  '¿El pedido ya fue entregado? Asegúrate de que sea el cliente correcto.',
-                  () => handleUpdateStatus(id, 'delivered')
-                );
-              }}
-              disabled={updatingOrderId === id}
-            >
-              {updatingOrderId === id ? <ActivityIndicator size="small" color={colors.success} /> : <Text style={[styles.actionText, { color: colors.success }]}>Finalizar Entrega</Text>}
-            </TouchableOpacity>
+            <AppButton size="sm" variant="success" title="Finalizar Entrega" loading={updatingOrderId === id} disabled={updatingOrderId === id} onPress={() => {
+              confirmAction(
+                '¿El pedido ya fue entregado? Asegúrate de que sea el cliente correcto.',
+                () => handleUpdateStatus(id, 'delivered')
+              );
+            }} />
           )}
-        </View>
+        </ButtonRow>
       </GlassPanel>
     );
   };
@@ -507,6 +475,8 @@ const OrderCenterScreen = ({ navigation }) => {
         </TouchableOpacity>
       </View>
 
+      <TopLoadingBar visible={isSyncing} />
+
       <View style={styles.tabBar}>
         {Object.keys(statusMap).map(tab => (
           <TouchableOpacity 
@@ -514,7 +484,7 @@ const OrderCenterScreen = ({ navigation }) => {
             style={[styles.tabItem, activeTab === tab && styles.tabItemActive]}
             onPress={() => setActiveTab(tab)}
           >
-            <Text style={[styles.tabText, activeTab === tab && styles.tabTextActive]}>
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.tabText, activeTab === tab && styles.tabTextActive]}>
               {tab.toUpperCase()}
             </Text>
           </TouchableOpacity>

@@ -1,14 +1,42 @@
-import React from 'react';
-import { View, TouchableOpacity, StyleSheet, Platform } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import { useTheme } from '../contexts/ThemeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
+import { useDataSync } from '../contexts/AppContext';
+import { useUser } from '../contexts/UserContext';
+import { countUnseenNewOrders, isMineOrder, loadSeenOrderIds } from '../utils/ordersBadge';
 
 // Solo mostramos los tabs que tengan un tabBarIcon definido
 export function CustomTabBar({ state, descriptors, navigation }) {
   const insets = useSafeAreaInsets();
   const { colors, darkMode } = useTheme();
   const isDark = darkMode;
+
+  // Contador de pedidos nuevos (tipo WhatsApp) en el tab PEDIDOS:
+  // ordenes nuevas no vistas; se limpia al abrir el Centro de Pedidos.
+  const dataSync = useDataSync();
+  const kitchenOrders = dataSync?.kitchenOrders || [];
+  const { role, userId, email, isClientMode } = useUser();
+  const [seenOrderIds, setSeenOrderIds] = useState(() => new Set());
+
+  useEffect(() => {
+    let alive = true;
+    loadSeenOrderIds().then((seen) => {
+      if (alive) setSeenOrderIds(seen);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [state?.index]);
+
+  const isStaffForBadge = !isClientMode && ['Admin', 'Owner', 'Cocina', 'Mesero'].includes(role || '');
+  const newOrdersCount = useMemo(() => {
+    const visibles = isStaffForBadge
+      ? kitchenOrders
+      : (kitchenOrders || []).filter((o) => isMineOrder(o, userId, email));
+    return countUnseenNewOrders(visibles, seenOrderIds);
+  }, [kitchenOrders, seenOrderIds, isStaffForBadge, userId, email]);
 
   // Obtener el nombre de la ruta actual (incluso dentro de sub-stacks)
   const currentTabName = state?.routes?.[state?.index]?.name || '';
@@ -75,23 +103,30 @@ export function CustomTabBar({ state, descriptors, navigation }) {
             onPress={onPress}
             activeOpacity={0.7}
           >
-            {isFocused ? (
-              <View
-                style={[
-                  styles.activeIconContainer,
-                  {
-                    backgroundColor: colors.primary,
-                    shadowColor: colors.primary,
-                  },
-                ]}
-              >
-                {options.tabBarIcon({ color: '#FFFFFF', size: 20, focused: true })}
-              </View>
-            ) : (
-              <View style={styles.inactiveIconContainer}>
-                {options.tabBarIcon({ color: inactiveColor, size: 22, focused: false })}
-              </View>
-            )}
+            <View style={styles.iconWrap}>
+              {isFocused ? (
+                <View
+                  style={[
+                    styles.activeIconContainer,
+                    {
+                      backgroundColor: colors.primary,
+                      shadowColor: colors.primary,
+                    },
+                  ]}
+                >
+                  {options.tabBarIcon({ color: '#FFFFFF', size: 20, focused: true })}
+                </View>
+              ) : (
+                <View style={styles.inactiveIconContainer}>
+                  {options.tabBarIcon({ color: inactiveColor, size: 22, focused: false })}
+                </View>
+              )}
+              {route.name === 'PedidosTab' && newOrdersCount > 0 && (
+                <View style={styles.badge}>
+                  <Text style={styles.badgeText}>{newOrdersCount > 99 ? '99+' : newOrdersCount}</Text>
+                </View>
+              )}
+            </View>
           </TouchableOpacity>
         );
       })}
@@ -161,6 +196,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 2,
+  },
+  iconWrap: {
+    position: 'relative',
+  },
+  badge: {
+    position: 'absolute',
+    top: -4,
+    right: -10,
+    backgroundColor: '#E11D2E',
+    borderRadius: 999,
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 10,
+  },
+  badgeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
   },
   activeIconContainer: {
     width: 50,

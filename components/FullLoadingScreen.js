@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { View, StyleSheet, Animated, Dimensions } from 'react-native';
 import { getThemeColors } from '../theme/theme';
 import { useThemeMode } from '../contexts/ThemeContext';
+import CuttingKnifeLoader from './ui/CuttingKnifeLoader';
 
 const { width, height } = Dimensions.get('window');
 const LOGO_SIZE = Math.min(width, height) * 0.72;
@@ -10,8 +11,10 @@ const FullLoadingScreen = () => {
   const { darkMode } = useThemeMode();
   const colors = getThemeColors(darkMode);
 
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const scaleAnim = useRef(new Animated.Value(0.88)).current;
+  // Logo visible desde el primer instante: si empieza en opacidad 0, el
+  // arranque se ve como una pantalla blanca vacía durante la animación.
+  const fadeAnim = useRef(new Animated.Value(1)).current;
+  const scaleAnim = useRef(new Animated.Value(1)).current;
   const progressAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -59,6 +62,10 @@ const FullLoadingScreen = () => {
         ]}
         resizeMode="contain"
       />
+      {/* Cuchillo cortando mientras carga, hasta entrar a la principal */}
+      <View style={{ marginTop: 24 }}>
+        <CuttingKnifeLoader size={44} />
+      </View>
       {/* Barra de carga */}
       <View style={styles.loaderContainer}>
         <Animated.View
@@ -95,7 +102,7 @@ const styles = StyleSheet.create({
     height: 4,
     backgroundColor: 'rgba(128,128,128,0.15)',
     borderRadius: 2,
-    marginTop: 36,
+    marginTop: 18,
     overflow: 'hidden',
   },
   loader: {

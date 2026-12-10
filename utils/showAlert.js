@@ -21,28 +21,43 @@ export function showAlert(title, message, buttons) {
 
   if (Platform.OS === 'web') {
     if (buttons && buttons.length > 0) {
-      // 🕵️ Lógica inteligente para Web:
-      // Buscamos el botón que NO es "cancel" para la confirmación.
-      // Si hay varios, el último suele ser la acción principal (ej: Borrar, Cobrar).
       const actionButtons = buttons.filter(b => b.style !== 'cancel');
-      const confirmButton = actionButtons[actionButtons.length - 1]; // El botón de acción principal
       const cancelButton = buttons.find(b => b.style === 'cancel');
 
-      // En web usamos window.confirm o alert según corresponda
       if (typeof window !== 'undefined' && window.confirm) {
-        if (window.confirm(`${title}\n${message}`)) {
-          if (confirmButton && confirmButton.onPress) {
-            console.log('✅ [showAlert] Ejecutando:', confirmButton.text);
-            confirmButton.onPress();
+        if (actionButtons.length <= 1) {
+          // Un solo camino de acción: sí/no clásico alcanza.
+          const confirmButton = actionButtons[0];
+          if (window.confirm(`${title}\n${message}`)) {
+            if (confirmButton && confirmButton.onPress) {
+              console.log('✅ [showAlert] Ejecutando:', confirmButton.text);
+              confirmButton.onPress();
+            }
+          } else if (cancelButton && cancelButton.onPress) {
+            cancelButton.onPress();
           }
         } else {
-          if (cancelButton && cancelButton.onPress) {
+          // Varias acciones (p. ej. Solo local vs Mi cuenta): window.confirm
+          // solo da sí/no y forzaba siempre la última, sin dejar elegir.
+          // Pedir la elección numerada y ejecutar EXACTAMENTE la elegida.
+          const lines = actionButtons.map((b, i) => `${i + 1}) ${b.text}`);
+          const choice = window.prompt(
+            `${title}\n${message}\n\nElige una opción (escribe el número):\n${lines.join('\n')}\n0) ${cancelButton ? cancelButton.text : 'Cancelar'}`,
+            '0'
+          );
+          const idx = parseInt(String(choice ?? '0').trim(), 10);
+          if (Number.isFinite(idx) && idx >= 1 && idx <= actionButtons.length) {
+            const btn = actionButtons[idx - 1];
+            console.log('✅ [showAlert] Ejecutando:', btn.text);
+            if (btn.onPress) btn.onPress();
+          } else if (cancelButton && cancelButton.onPress) {
             cancelButton.onPress();
           }
         }
       } else {
         // Fallback si por alguna razón no hay window.confirm (raro en web)
         console.warn('window.confirm no disponible');
+        const confirmButton = actionButtons[actionButtons.length - 1];
         if (confirmButton && confirmButton.onPress) confirmButton.onPress();
       }
     } else {

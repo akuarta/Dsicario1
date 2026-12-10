@@ -71,8 +71,14 @@ const LoginScreen = () => {
 
   const handleGoogleLogin = async () => {
     if (Platform.OS === 'web') {
-      try { await NotificationService.requestPermissions(); } catch (e) {}
-      try { await signInWithGoogleWeb(); } catch (error) {
+      try {
+        // El popup de Google debe abrirse dentro del gesto del toque:
+        // pedir notificaciones ANTES (con await) rompe la activación del
+        // usuario y Chrome bloquea el popup. Permiso DESPUÉS del login.
+        await signInWithGoogleWeb();
+        try { await NotificationService.requestPermissions(); } catch (e) {}
+      } catch (error) {
+        console.log('[Login] Google web error:', error.code, error.message);
         if (error.code !== 'auth/popup-closed-by-user') showAlert('Error', 'Hubo un problema al iniciar sesión con Google.');
       }
       return;
@@ -92,7 +98,7 @@ const LoginScreen = () => {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? '#0F0F0F' : '#F7F7F7' }} edges={['left', 'right', 'bottom']}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <ScrollView
           contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 40 }}
           keyboardShouldPersistTaps="handled"
