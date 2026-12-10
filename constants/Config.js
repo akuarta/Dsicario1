@@ -5,6 +5,12 @@
 export const CONFIG = {
   // Google Apps Script Master URL
   GAS_API_URL: 'https://script.google.com/macros/s/AKfycbx-cg8ZS43MT27H3Rx9wUzvj3EBMlPu3dvNLdNicwf-MwG0USA4NNq-wp2sXiMghQW8/exec',
+
+  // Transporte de datos: 'supabase' = primario (REST), Google = respaldo
+  // (espejo en escrituras + fallback si Supabase falla). 'sheets' = solo Google.
+  DATA_SOURCE: 'supabase',
+  SUPABASE_URL: 'https://jiwvsomdgdkmaaeivsjy.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_uLO8n3FoeD7nM_5I92ZPww_pKovh5Dc',
   
   // App settings
   APP_NAME: 'DSicarioApp',

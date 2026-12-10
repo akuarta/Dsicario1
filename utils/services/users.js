@@ -1,0 +1,193 @@
+import { CONFIG } from '../../constants/Config';
+import { apiCache, API_TTL_MS, gasPost, fetchWholeData, resolveSheetData, getRobustProp, getNextId } from '../apiCore';
+
+/**
+ * Agrega un cliente a la lista negra
+ */
+export const blacklistUser = async (emailOrId) => {
+  try {
+    const payload = {
+      action: "UPDATE",
+      sheet: "usuarios", // Corregido a minúsculas
+      idField: "EmailUser",
+      data: {
+        'EmailUser': emailOrId,
+        'activo?': 'FALSE',
+        'Blacklist': 'TRUE',
+        'Notas': 'Bloqueado por cancelaciones excesivas'
+      }
+    };
+    
+    return await gasPost(payload);
+  } catch (error) {
+    console.error('Error blacklisting user:', error);
+    return { success: false };
+  }
+};
+
+/**
+ * Fetch all users
+ */
+export const fetchAllUsers = async () => {
+  try {
+    const now = Date.now();
+    if (apiCache.users.data.length > 0 && (now - apiCache.users.timestamp) < API_TTL_MS) {
+      return apiCache.users.data;
+    }
+    const data = await fetchWholeData(false, false);
+    if (data) {
+      const result = resolveSheetData(data, 'Usuarios');
+      if (result.length > 0) {
+        apiCache.users = { data: result, timestamp: now };
+        return result;
+      }
+    }
+    const response = await fetch(`${CONFIG.GAS_API_URL}?sheet=Usuarios`, { redirect: 'follow' });
+    const responseData = await response.json();
+    const result = resolveSheetData(responseData, 'Usuarios');
+    apiCache.users = { data: result, timestamp: now };
+    return result;
+  } catch (error) {
+    console.warn('[API] Usuarios sin respuesta (se usa caché):', error?.message || error);
+    return apiCache.users.data || [];
+  }
+};
+
+export const fetchUserRoleByEmail = async (email) => {
+  try {
+    // Use cached users instead of raw fetch (faster, avoids redundant API calls)
+    const users = await fetchAllUsers();
+    console.log('[DEBUG API] Buscando email:', email);
+    console.log('[DEBUG API] Total usuarios en hoja:', users.length);
+    if (users.length > 0) console.log('[DEBUG API] Columnas detectadas en Usuarios:', Object.keys(users[0]));
+
+    // Contar cuántos hay de cada tipo para el orden secuencial
+    const roleCounts = {};
+    users.forEach(u => {
+      const r = (getRobustProp(u, 'UserType') || getRobustProp(u, 'Rol') || 'Cliente').toLowerCase();
+      roleCounts[r] = (roleCounts[r] || 0) + 1;
+    });
+
+    const user = users.find(u => 
+      (getRobustProp(u, 'EmailUser') || getRobustProp(u, 'Email') || getRobustProp(u, 'Correo') || '').toLowerCase().trim() === email.toLowerCase().trim()
+    );
+
+    if (!user) {
+        console.warn('[DEBUG API] No se encontró el usuario en la hoja de Usuarios. Email buscado:', email);
+        return { notFound: true, roleCounts: roleCounts };
+    }
+
+    return {
+      id: getRobustProp(user, 'ID_User') || getRobustProp(user, 'ID_Usuario') || getRobustProp(user, 'id_user') || getRobustProp(user, 'id') || '',
+      userTypeId: getRobustProp(user, 'ID_UserType') || getRobustProp(user, 'UserTypeId') || '',
+      nombre: getRobustProp(user, 'NombreUser') || getRobustProp(user, 'Nombre') || '',
+      rol: getRobustProp(user, 'UserType') || getRobustProp(user, 'Rol') ||'Cliente',
+      direccion: getRobustProp(user, 'DireccionUser') || getRobustProp(user, 'Direccion') || '',
+      telefono: getRobustProp(user, 'TelefonoUser') || getRobustProp(user, 'Telefono') || '',
+      activo: getRobustProp(user, 'activo?') === 'TRUE' || getRobustProp(user, 'activo?') === true || getRobustProp(user, 'Activo?') === 'TRUE',
+      online: getRobustProp(user, 'Online?') === 'TRUE' || getRobustProp(user, 'Online?') === true,
+      metodos_pago: getRobustProp(user, 'Metodos_Pago') || '',
+      roleCounts: roleCounts // Pasamos los conteos al contexto
+    };
+  } catch (error) {
+    console.warn('[API] Perfil sin respuesta (se usa caché):', error?.message || error);
+    return null;
+  }
+};
+
+export const setUserOnlineStatus = async (correctUserId, isOnline, email = null, name = null) => {
+  console.log(`[USER_PRESENCE] 🚀 Iniciando setUserOnlineStatus: UserId=${correctUserId}, Online=${isOnline}, Email=${email}, Name=${name}`);
+
+  if (!correctUserId && !email) return { success: false };
+  
+  try {
+    const payload = {
+      action: "UPSERT",
+      sheet: "Usuarios",
+      idField: "ID_User",
+      data: {
+        'ID_User': correctUserId,
+        'Online?': isOnline ? 'TRUE' : 'FALSE'
+      }
+    };
+
+    if (name) {
+      payload.data['NombreUser'] = name;
+    }
+    if (email) {
+      payload.data['EmailUser'] = email;
+    }
+
+    console.log(`[USER_PRESENCE] 📤 Enviando payload:`, JSON.stringify(payload));
+    
+    const result = await gasPost(payload);
+    console.log(`[USER_PRESENCE] 📡 Respuesta del servidor (Usuarios):`, JSON.stringify(result));
+    
+    return { success: result.success, result };
+  } catch (e) {
+    console.warn(`[USER_PRESENCE] No se pudo actualizar estado online:`, e.message);
+    return { success: false, error: e.message };
+  }
+};
+
+export const saveUser = async (userData) => {
+  try {
+    let finalUserType = userData.id_usertype || userData.ID_UserType;
+    if (!finalUserType) {
+      const role = (userData.usertype || userData.UserType || userData.role || 'Cliente').toLowerCase();
+      let prefix = 'CLN';
+      if (role.includes('admin')) prefix = 'ADM';
+      else if (role.includes('mesero')) prefix = 'MSR';
+      else if (role.includes('cocina')) prefix = 'CCN';
+      else if (role.includes('delivery')) prefix = 'DLV';
+      
+      finalUserType = await getNextId('Usuarios', prefix);
+    }
+
+    const payload = {
+      action: "UPSERT",
+      sheet: "Usuarios",
+      idField: "EmailUser",
+      data: {
+        'ID_User': userData.id || userData.id_user || userData.email || `user_${Date.now()}`,
+        'NombreUser': userData.username || userData.nombreuser || 'Usuario',
+        'EmailUser': userData.email || userData.emailuser || '',
+        'UserType': userData.role || userData.usertype || 'Cliente',
+        'ID_UserType': finalUserType,
+        'activo?': userData['activo?'] !== undefined ? userData['activo?'] : true,
+        'Empleado?': userData['Empleado?'] !== undefined ? userData['Empleado?'] : (userData['empleado?'] !== undefined ? userData['empleado?'] : false),
+        'Area_Trabajo': userData.area_trabajo || userData.Area_Trabajo || 'Global',
+        'Fecha': new Date().toLocaleDateString('es-DO'),
+        'DireccionUser': userData.direccion || userData.DireccionUser || '',
+        'TelefonoUser': userData.telefono || userData.TelefonoUser || '',
+        'Metodos_Pago': userData.metodos_pago || userData.Metodos_Pago || ''
+      }
+    };
+    
+    console.log('[API] Enviando usuario a Excel:', payload);
+
+    const result = await gasPost(payload);
+    console.log('[API] Respuesta de Excel:', result);
+    return result;
+  } catch (error) {
+    console.error('Error saving user to sheets:', error);
+    return { success: false, error: error.message };
+  }
+};
+
+/**
+ * Delete a user by email/id
+ */
+export const deleteUser = async (email) => {
+  try {
+    return await gasPost({
+        action: 'DELETE',
+        sheet: 'usuarios',
+        idField: 'Email',
+        data: { Email: email }
+      });
+  } catch (error) {
+    console.error('Error deleting user:', error);
+    return { success: false, error: error.message };
+  }
+};
