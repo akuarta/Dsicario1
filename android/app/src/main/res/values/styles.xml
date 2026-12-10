@@ -4,8 +4,17 @@
     <item name="colorPrimary">@color/colorPrimary</item>
     <item name="android:statusBarColor">@android:color/transparent</item>
     <item name="android:navigationBarColor">@android:color/transparent</item>
+    <!-- Mismo fondo que la pantalla de carga JS (#F8F8F8 claro /
+         #0D0D0D noche): el hueco nativo se confunde con ella y solo
+         se ve la pantalla de carga y luego la app, sin pantallas
+         negras, azules ni con logo en la entrada -->
+    <item name="android:windowBackground">@color/splashscreen_background</item>
   </style>
   <style name="Theme.App.SplashScreen" parent="AppTheme">
-    <item name="android:windowBackground">@drawable/ic_launcher_background</item>
+    <item name="android:windowBackground">@color/splashscreen_background</item>
+    <item name="android:windowSplashScreenBackground">@color/splashscreen_background</item>
+    <!-- Sin icono en la entrada: el fondo se funde con la pantalla de carga -->
+    <item name="android:windowSplashScreenAnimatedIcon">@drawable/transparent</item>
+    <item name="android:windowSplashScreenAnimationDuration">200</item>
   </style>
 </resources>
