@@ -4,6 +4,7 @@
 > **Rama:** `master`
 > **Commit padre:** `fd8d4b7` (docs: reglas del propietario R1-R6 y arquitectura)
 > **Fecha:** 11/12/2026 13:21 AST
+> **Actualizado:** 11/12/2026 13:39 AST — push confirmado y conexión GitHub documentada.
 > **Estado:** todo el código del lote R2/R8–R12 + horario + documentación
 > queda commiteado. `git status` debe quedar limpio después del commit.
 
@@ -60,6 +61,8 @@ npx expo start --web        # o el arranque habitual del proyecto
 | Persistencia de navegación y roles (R5) | Hecho |
 | Pre-orden, filtros, “Especial del día”, SUGERIR | Hecho |
 | Backend GAS (`VERIFY_TRANSFER`, `DELETE_MANY`, R10, abandonados) | Hecho en código; **sin redeploy** |
+| Push a GitHub (`master` + tag) | **Hecho** (11/12/2026 13:36 AST) |
+| Conexión GitHub persistente | **Hecha y verificada** (§9) |
 | RLS de Supabase | **No aplicado** (solo plan) |
 | APK con estos cambios | **No compilado** (APK instalado es viejo) |
 | Tutorial spotlight propuesto | **No implementado** (decisión pendiente) |
@@ -342,8 +345,9 @@ Marcar esto como pendiente evita dar por cerrado lo que no lo está:
 - [ ] Limpiar duplicados de `usuarios` (`hairoman28@gmail.com` ×2 Owner,
       `yurydanny45@gmail.com` ×2 una sin rol, `CLN10` ×2) y `PED70`
       (“Usuario”).
-- [ ] Hacer `push` a `akuarta/Dsicario1` (el commit de este punto quedó
-      local hasta que se ejecute).
+- [x] **Push a GitHub** hecho el 11/12/2026 13:36 AST: `master` y el
+      tag `restauracion-2026-12-11` están en `akuarta/Dsicario1`.
+- [x] **Conexión GitHub persistente** verificada y documentada (§9).
 - [ ] **Tutorial spotlight**: propuesto, no implementado (ver §8).
 
 ---
@@ -380,11 +384,43 @@ una bienvenida breve + spotlight, o dejar solo el botón **?**.
 
 ---
 
-## 9. Próximo paso sugerido
+## 9. Conexión con GitHub (no perderla)
+
+La autenticación **no vive en el repositorio**: GitHub CLI la guarda en
+`~/.config/gh/hosts.yml`, y Git usa el helper
+`gh auth git-credential` para `github.com`. Por eso los `push`/`fetch`
+siguen funcionando al cerrar OpenCode o Termux.
+
+Comprobar que sigue viva:
+
+```bash
+gh auth status
+gh api user --jq .login
+git fetch origin --tags
+```
+
+Reconectar si algún día se pierde (Termux nuevo, `~/.config/gh/`
+borrado o token revocado):
+
+```bash
+gh auth login --hostname github.com --git-protocol https --web --skip-ssh-key
+gh auth setup-git
+```
+
+El flujo `--web` muestra un código de 8 caracteres; se pega en
+https://github.com/login/device con la cuenta `akuarta` y se autoriza
+GitHub CLI. El token tiene scopes `gist`, `read:org` y `repo`; **nunca**
+se versiona ni se pega en el chat.
+
+No ejecutar `gh auth logout` ni borrar `~/.config/gh/` si se quiere
+mantener la conexión.
+
+---
+
+## 10. Próximo paso sugerido
 
 1. Redeplegar `backend/Code.gs` y probar R2/R10 de punta a punta.
 2. Crear/poblar `TextosNegocio` y verificar R12 en web.
 3. Validar el horario en web una vez más y luego lanzar **una** preview.
 4. Instalar por ADB y verificar en pantalla real.
-5. Hacer `push` del commit/tag a GitHub.
-6. Retomar el tutorial spotlight con la decisión de integración.
+5. Retomar el tutorial spotlight con la decisión de integración.
