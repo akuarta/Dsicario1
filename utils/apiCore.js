@@ -325,6 +325,16 @@ export const fetchWholeData = async (forceRefresh = false, returnCacheImmediatel
   }
 
   const executeFetch = async () => {
+    // Orden acordado (R9): PRIMERO el servidor vivo; la cache SOLO
+    // entra si la red falla (sin conexion). Ningun atajo sirve datos
+    // viejos antes que el servidor: ni returnCacheImmediately ni la
+    // memoria vencida. fetchAndPersistData ya cae a cache al final
+    // si todo falla, en un solo punto.
+    if (CONFIG.DATA_SOURCE === 'supabase') {
+      console.log('📡 Supabase: servidor vivo primero (cache solo sin red)...');
+      return await fetchAndPersistData();
+    }
+
     // 2. Si no hay en memoria, intentar cargar desde AsyncStorage
     if (!apiCache.allData.data) {
       console.log('🔍 Buscando caché persistente con clave:', PERSIST_CACHE_KEY);
@@ -459,6 +469,153 @@ const fetchAndPersistData = async () => {
     console.log('[API] Backend sin respuesta, usando caché:', error.message);
     return apiCache.allData.data || null;
   }
+};
+
+/**
+ * Horario avanzado del local (datos del servidor, R9).
+ * Formato: { mode:'diario'|'interdiario'|'lun-vie'|'fin-semana'|'personalizado'|'same',
+ *            format:'24h'|'12h',
+ *            days:[...],                        // interdiario
+ *            same:{open,close,days},            // compat / diario / interdiario
+ *            weekdays:{open,close},             // lun-vie
+ *            weekend:{open,close},              // sab-dom
+ *            custom:{ '0':{open,close}, ... } } // personalizado por dia (domingo=0)
+ * Las horas se guardan SIEMPRE en 24h ("17:00"); "format" solo decide
+ * como se muestran y se aceptan en pantalla (12h AM/PM o 24h).
+ * Regla de medianoche: si cierra pasada las 12:00 AM, la pierna de cierre
+ * pertenece al DIA DE APERTURA (el tramo cruza al dia siguiente).
+ */
+export const BUSINESS_DAY_LABELS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+export const BUSINESS_MODE_LABELS = {
+  diario: 'Todos los días',
+  interdiario: 'Interdiario',
+  'lun-vie': 'Lunes a viernes',
+  'fin-semana': 'Fin de semana',
+  personalizado: 'Personalizado',
+  same: 'Horario fijo',
+};
+
+const _parseHm = (s) => {
+  const txt = String(s || '').trim();
+  // 12h: "5:00 PM", "05:00 p.m.", "12:30 AM"
+  const m12 = txt.match(/^(\d{1,2}):(\d{2})\s*([AaPp])\.?\s*[Mm]\.?$/);
+  if (m12) {
+    const h12 = parseInt(m12[1], 10);
+    const min = parseInt(m12[2], 10);
+    if (h12 < 1 || h12 > 12 || min > 59) return null;
+    let h = h12 % 12;
+    if (/p/i.test(m12[3])) h += 12;
+    return h * 60 + min;
+  }
+  // 24h: "17:00", "2:00"
+  const m = txt.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  const h = parseInt(m[1], 10);
+  const min = parseInt(m[2], 10);
+  if (h > 23 || min > 59) return null;
+  return h * 60 + min;
+};
+
+/** Minutos desde medianoche o null. Acepta 12h (AM/PM) y 24h. */
+export const parseBusinessTime = (s) => _parseHm(s);
+
+/** Muestra una hora guardada (24h) en el formato pedido. */
+export const formatBusinessTime = (s, format = '24h') => {
+  const v = _parseHm(s);
+  if (v == null) return '';
+  const h = Math.floor(v / 60) % 24;
+  const min = v % 60;
+  if (String(format) === '12h') {
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return `${h12}:${String(min).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+  }
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+};
+
+/** Normaliza a 24h "HH:MM" (lo que se guarda); fallback si no es valida. */
+export const normalizeBusinessTime = (s, fallback = '') => {
+  const v = _parseHm(s);
+  if (v == null) return fallback;
+  return `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`;
+};
+
+/** Normaliza cualquier horario guardado al formato avanzado. */
+export const normalizeBusinessSchedule = (raw) => {
+  const h = (raw && typeof raw === 'object') ? raw : {};
+  let mode = h.mode || 'same';
+  if (!['diario', 'interdiario', 'lun-vie', 'fin-semana', 'personalizado', 'same'].includes(mode)) mode = 'same';
+  const same = h.same && typeof h.same === 'object' ? h.same : {};
+  const daysOf = (mode === 'diario') ? [0, 1, 2, 3, 4, 5, 6]
+    : (mode === 'lun-vie') ? [1, 2, 3, 4, 5]
+    : (mode === 'fin-semana') ? [0, 6]
+    : (mode === 'interdiario')
+      ? (Array.isArray(h.days) ? h.days.map(Number) : (Array.isArray(same.days) ? same.days.map(Number) : [0, 2, 4, 6]))
+    : (Array.isArray(same.days) ? same.days.map(Number) : [0, 1, 2, 3, 4, 5, 6]);
+  const block = (b, fbOpen, fbClose) => ({
+    open: normalizeBusinessTime(b?.open, fbOpen),
+    close: normalizeBusinessTime(b?.close, fbClose),
+  });
+  const custom = {};
+  const srcCustom = h.custom && typeof h.custom === 'object' ? h.custom : {};
+  for (let d = 0; d <= 6; d++) {
+    const c = srcCustom[String(d)] || srcCustom[d];
+    // Personalizado: sin bloque explicito ese dia = CERRADO (null,
+    // nunca un horario inventado 09:00-22:00 del formato viejo).
+    custom[String(d)] = c ? block(c, '09:00', '22:00') : null;
+  }
+  return {
+    mode,
+    format: h.format === '12h' ? '12h' : '24h',
+    days: daysOf,
+    same: { open: normalizeBusinessTime(same.open, '09:00'), close: normalizeBusinessTime(same.close, '22:00'), days: daysOf },
+    weekdays: block(h.weekdays, '09:00', '22:00'),
+    weekend: block(h.weekend, '11:00', '23:00'),
+    custom,
+  };
+};
+
+/** ¿Está abierto el tramo definido por (openMin, closeMin) para el día de apertura? */
+const _inSpan = (openMin, closeMin, curAbsMin) => {
+  // curAbsMin = minutos absolutos dentro del tramo (dia*1440 + hora).
+  if (closeMin === openMin) return false;
+  if (closeMin > openMin) return curAbsMin >= openMin && curAbsMin < closeMin;
+  // Cruza medianoche: cierre = manana closeMin.
+  return curAbsMin >= openMin && curAbsMin < (1440 + closeMin);
+};
+
+export const evalBusinessOpen = (businessInfo, now = new Date()) => {
+  const info = businessInfo || {};
+  // Cierre manual de emergencia (interruptor de Gestion). No existe
+  // "forzar abierto": para abrir manda el horario configurado.
+  if (info.closed === true) return false;
+  const h = normalizeBusinessSchedule(info.horario);
+  const dow = now.getDay();
+  const curMin = now.getHours() * 60 + now.getMinutes();
+
+  const blockFor = (dayIdx) => {
+    if (h.mode === 'personalizado') return h.custom[String(dayIdx)];
+    if (h.mode === 'lun-vie') return dayIdx >= 1 && dayIdx <= 5 ? h.weekdays : null;
+    if (h.mode === 'fin-semana') return (dayIdx === 0 || dayIdx === 6) ? h.weekend : null;
+    if (h.mode === 'interdiario') return h.same.days.includes(dayIdx) ? h.same : null;
+    if (h.mode === 'diario') return h.same;
+    // 'same' (compat): solo los dias listados.
+    return h.same.days.includes(dayIdx) ? h.same : null;
+  };
+
+  // Tramo que abre HOY:
+  const todayBlock = blockFor(dow);
+  if (todayBlock) {
+    const o = _parseHm(todayBlock.open), c = _parseHm(todayBlock.close);
+    if (o != null && c != null && _inSpan(o, c, curMin)) return true;
+  }
+  // Tramo que abrio AYER y cierra hoy (solo si cruza medianoche):
+  const prevDow = (dow + 6) % 7;
+  const yBlock = blockFor(prevDow);
+  if (yBlock) {
+    const o = _parseHm(yBlock.open), c = _parseHm(yBlock.close);
+    if (o != null && c != null && c <= o && curMin < c) return true;
+  }
+  return false;
 };
 
 /**

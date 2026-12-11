@@ -65,6 +65,7 @@ const ProductEditorScreen = ({ navigation, route }) => {
       enOferta: !!(resolveField(product, 'enOferta', 'EnOferta', 'en_oferta')),
       recomendado: !!(resolveField(product, 'recomendado', 'Recomendado')),
       masVendido: !!(resolveField(product, 'masVendido', 'MasVendido', 'mas_vendido')),
+      edicionEspecial: !!(resolveField(product, 'edicionEspecial', 'Edicion_Especial', 'edicion_especial', 'EdicionEspecial')),
       isPreOrder: !!(resolveField(product, 'isPreOrder', 'pre_orden?', 'tipo_orden')),
       isSuggestion: !!(resolveField(product, 'isSuggestion', 'recomendado')),
       suggestedBy: resolveField(product, 'suggestedBy', 'Sugerido_por') || user?.nombre || 'Usuario',
@@ -756,6 +757,16 @@ const ProductEditorScreen = ({ navigation, route }) => {
           <View style={[styles.fieldGroup, { marginTop: 10 }]}>
             <Text style={styles.label}>Configuración de Visibilidad</Text>
             <View style={{ padding: 10, borderRadius: 20, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}>
+              <View style={styles.switchGroup}>
+                <Text style={styles.switchLabel}>Edición especial (hoy)</Text>
+                <Switch
+                  value={formData.edicionEspecial}
+                  onValueChange={(val) => handleInputChange('edicionEspecial', val)}
+                  trackColor={{ false: '#767577', true: '#F39C12' + '80' }}
+                  thumbColor={formData.edicionEspecial ? '#F39C12' : '#f4f3f4'}
+                />
+              </View>
+
               <View style={styles.switchGroup}>
                 <Text style={styles.switchLabel}>Solo Pre-orden</Text>
                 <Switch

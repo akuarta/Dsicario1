@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, Platform, KeyboardAvoidingView } from 'react-native';
+import { View, Platform, KeyboardAvoidingView, ActivityIndicator } from 'react-native';
 import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createStackNavigator } from '@react-navigation/stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createDrawerNavigator } from '@react-navigation/drawer';
@@ -347,6 +348,37 @@ const AppNavigator = () => {
     }
   }, [isLoading]);
 
+  // Persistencia de navegacion (R5): al reabrir, la app aterriza en la
+  // pantalla/pestana que estabas (con su pedido/trayecto si lo hay),
+  // no siempre en Inicio. El estado se guarda en cada cambio y se
+  // restaura tras el gate de carga; si falla o no hay sesion, Inicio.
+  const [navState, setNavState] = useState(null);
+  const [navRestored, setNavRestored] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const saved = await AsyncStorage.getItem('@dsicario_nav_state');
+        if (!cancelled && saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed && typeof parsed === 'object') setNavState(parsed);
+        }
+      } catch (e) { /* sin estado guardado: arranque normal */ }
+      if (!cancelled) setNavRestored(true);
+    })();
+    return () => { cancelled = true; };
+  }, []);
+  const routeNameRef = React.useRef('');
+  const onNavStateChange = (state) => {
+    try {
+      const route = state?.routes?.[state.index ?? 0];
+      const name = route?.name || '';
+      // Solo persistir rutas de la app ya montada (Main), nunca Login.
+      if (name && routeNameRef.current !== name) routeNameRef.current = name;
+      AsyncStorage.setItem('@dsicario_nav_state', JSON.stringify(state)).catch(() => {});
+    } catch (e) {}
+  };
+
   // La pantalla de carga va como OVERLAY sobre el arbol principal:
   // este monta debajo mientras tanto y el modal solo se retira
   // cuando auth/rol/productos estan listos Y Inicio ya monto y pinto
@@ -369,7 +401,12 @@ const AppNavigator = () => {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
     >
-      <NavigationContainer theme={darkMode ? DarkTheme : DefaultTheme} linking={linking}>
+      {!navRestored ? (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="large" />
+        </View>
+      ) : (
+        <NavigationContainer theme={darkMode ? DarkTheme : DefaultTheme} linking={linking} initialState={isAuthenticated ? navState : undefined} onStateChange={onNavStateChange}>
         <Stack.Navigator screenOptions={{ headerShown: false }}>
           {isAuthenticated ? (
             <Stack.Screen name="Main" component={DrawerNavigator} />
@@ -380,7 +417,8 @@ const AppNavigator = () => {
             </React.Fragment>
           )}
         </Stack.Navigator>
-      </NavigationContainer>
+        </NavigationContainer>
+      )}
       <LoadingModal visible={showLoadingOverlay} />
     </KeyboardAvoidingView>
   );

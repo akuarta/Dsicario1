@@ -139,6 +139,16 @@ const RiderProposalOverlay = () => {
       try {
         const orders = await fetchRiderOrders(riderIdResolved, false);
 
+        // R2: una propuesta con transferencia en espera de verificacion
+        // del propietario NUNCA vence por TTL (la espera la cierra el
+        // dueno aprobando/rechazando, no el reloj).
+        let awaitingIds = new Set();
+        try {
+          const { fetchPendingTransfers } = await import('../utils/api');
+          const pending = await fetchPendingTransfers();
+          awaitingIds = new Set((pending || []).map(t => String(t.orderId || '').split('.')[0].trim()));
+        } catch (e) {}
+
         // Watchdog anti-espera-eterna: si el cliente perdio el pedido
         // (app cerrada/reiniciada sin reanudar), la propuesta aceptada o
         // sin responder queda abandonada. Vencido el plazo se archiva
@@ -148,6 +158,7 @@ const RiderProposalOverlay = () => {
           // Solo propuestas temporales ORD-…: un PED formal Aceptado
           // es un pedido real en espera de recogida, nunca se cancela aqui.
           if (!/^ORD-/i.test(String(o.id || ''))) return false;
+          if (awaitingIds.has(String(o.id || '').split('.')[0].trim())) return false;
           if (o.estado !== 'proposal' && o.estado !== 'accepted') return false;
           const age = getProposalAgeMs(o);
           return age != null && age > CHECKOUT_TTL_MS && !expiredHandledRef.current.has(o.id);

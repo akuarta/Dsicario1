@@ -21,7 +21,7 @@ import AppButton from '../components/ui/AppButton';
 import ButtonRow from '../components/ui/ButtonRow';
 import TopLoadingBar from '../components/ui/TopLoadingBar';
 import ScannerModal from '../components/ScannerModal';
-import { useDataSync } from '../contexts/AppContext';
+import { useDataSync, useCart } from '../contexts/AppContext';
 import { useUser } from '../contexts/UserContext';
 import { useAuth } from '../contexts/AuthContext';
 import { updateOrderStatus, deleteOrder } from '../utils/api';
@@ -37,15 +37,24 @@ const OrderCenterScreen = ({ navigation }) => {
   const topBleed = Platform.OS === 'web' ? 0 : (insets.top || 0);
   
   const { kitchenOrders: orders, isSyncing, syncAllData, setKitchenOrders: setOrders } = useDataSync();
+  const { businessInfo } = useCart();
+  const txt = (businessInfo?.texts || {});
   const { role, userId, email: userEmail, isClientMode } = useUser();
   const { user: authUser } = useAuth();
   
-  const isAdmin = role === 'Admin' || role === 'Owner';
-  const isCocina = role === 'Cocina';
-  const isMesero = role === 'Mesero';
-  
-  // 🛡️ El staff solo tiene acceso total si NO está en "Modo Cliente"
-  const isStaff = (isAdmin || isCocina || isMesero) && !isClientMode;
+  // R5/propietario: el rol se compara sin importar mayusculas ni
+  // espacios ('Owner'/'owner'/'OWNER' es el mismo dueno). Antes la
+  // comparacion exacta dejaba al propietario filtrado a "solo lo suyo".
+  const roleLowCenter = String(role || '').trim().toLowerCase();
+  const isAdmin = roleLowCenter === 'admin' || roleLowCenter === 'owner' || roleLowCenter === 'administrador';
+  const isCocina = roleLowCenter === 'cocina' || roleLowCenter === 'cosina';
+  const isMesero = roleLowCenter === 'mesero';
+  const isOwnerRole = roleLowCenter === 'owner';
+
+  // 🛡️ El propietario (Owner) ve TODO el Centro siempre, incluso si
+  // quedo toggleado en modo cliente: el dueno nunca queda filtrado.
+  // El resto del staff solo tiene acceso total fuera de modo cliente.
+  const isStaff = isOwnerRole || ((isAdmin || isCocina || isMesero) && !isClientMode);
 
   // Contador del tab PEDIDOS (tipo WhatsApp): al abrir este centro, los
   // pedidos nuevos visibles pasan a vistos y el contador se limpia.
@@ -170,6 +179,11 @@ const OrderCenterScreen = ({ navigation }) => {
         }
       }
     }
+
+    // R1 (propietario): el Centro solo muestra pedidos CON codigo formal.
+    // Las propuestas temporales ORD-… aun sin aceptar/pagar jamas salen
+    // como pedidos aqui (ni con botones de staff): nacen al formalizar.
+    result = result.filter(o => /^PED/i.test(String(o.ID_Pedido || o.id || o.ID_Orden || '')));
 
     // Filter by tab status
     const allowedStatus = statusMap[activeTab];
@@ -468,7 +482,7 @@ const OrderCenterScreen = ({ navigation }) => {
           <FontAwesome5 name="arrow-left" size={20} color="#FFF" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>
-          {isStaff ? 'Central de Pedidos' : 'Mis Pedidos Activos'}
+          {isStaff ? (txt.centerStaffTitle || 'Central de Pedidos') : (txt.centerClientTitle || 'Mis Pedidos Activos')}
         </Text>
         <TouchableOpacity onPress={syncAllData}>
           <FontAwesome5 name="sync" size={18} color="#FFF" />

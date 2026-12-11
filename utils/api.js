@@ -8,7 +8,7 @@ import * as inventory from './services/inventory';
 import * as geo from './services/geo';
 import * as ratings from './services/ratings';
 export { clearAllCache, fetchWholeData, queueOfflineAction, syncOfflineActions, getNextId, formatPrice, getOrderSaveMode, setOrderSaveMode } from './apiCore';
-export { mapProductData, fetchProducts, fetchSuggestedProducts, mapSuggestedProductData, voteSuggestion, fetchBusinessInfo, saveBusinessInfo, savePaymentMethod, saveTransferDetail, deleteTransferDetail, uploadVoucherImage, uploadProductImage, saveTransferRecord, updateProduct, deleteProduct, toggleProductStock, backupProductsToFirestore, backupSingleProductToFirestore, restoreProductsFromFirestore } from './services/catalog';
+export { mapProductData, fetchProducts, fetchSuggestedProducts, mapSuggestedProductData, voteSuggestion, fetchBusinessInfo, saveBusinessInfo, savePaymentMethod, saveTransferDetail, deleteTransferDetail, uploadVoucherImage, uploadProductImage, saveTransferRecord, verifyTransfer, fetchPendingTransfers, updateProduct, deleteProduct, toggleProductStock, backupProductsToFirestore, backupSingleProductToFirestore, restoreProductsFromFirestore } from './services/catalog';
 export { mapOrderData, generateOrderId, updateOrderStatus, processRiderCommission, processInventoryDeduction, respondToOffer, fetchOrderStatus, fetchKitchenOrders, fetchOrders, pickupOrder, fetchRiderOrders, fetchRiderStats, fetchDeliveries, pingRider, setOffline, liquidateRiderCash, fetchTables, updateTableStatus, hardResetTable, deleteOrder, deleteOrdersBatch, archiveTrato, updateDelivery, updateOrderFinalDetails, saveOrderDetail, saveOrder, createDraftOrder, saveWaiterCartItem, fetchOrderDetails } from './services/orders';
 export { blacklistUser, fetchAllUsers, fetchUserRoleByEmail, setUserOnlineStatus, saveUser, deleteUser } from './services/users';
 export { fetchAlmacen, updateAlmacenItem, fetchRecetas, saveRecipeIngredient, deleteRecipeIngredient } from './services/inventory';
@@ -50,6 +50,8 @@ const api = {
   backupProductsToFirestore: catalog.backupProductsToFirestore,
   backupSingleProductToFirestore: catalog.backupSingleProductToFirestore,
   restoreProductsFromFirestore: catalog.restoreProductsFromFirestore,
+  verifyTransfer: catalog.verifyTransfer,
+  fetchPendingTransfers: catalog.fetchPendingTransfers,
   submitOrderRating: ratings.submitOrderRating,
   hasUserRatedOrder: ratings.hasUserRatedOrder,
   fetchUserRatings: ratings.fetchUserRatings,

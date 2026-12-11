@@ -18,7 +18,7 @@ import { useThemeMode } from '../contexts/ThemeContext';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
 import GlassPanel from '../components/GlassPanel';
 import { fetchKitchenOrders, updateOrderStatus, formatPrice } from '../utils/api';
-import { useDataSync } from '../contexts/AppContext';
+import { useDataSync, useCart } from '../contexts/AppContext';
 import { useAuth } from '../contexts/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -35,6 +35,8 @@ const KitchenScreen = ({ navigation }) => {
     isAutoSyncEnabled,
     setIsAutoSyncEnabled
   } = useDataSync();
+  const { businessInfo } = useCart();
+  const txt = (businessInfo?.texts || {});
   const [refreshing, setRefreshing] = useState(false);
   const [updatingOrderId, setUpdatingOrderId] = useState(null);
   const onRefresh = useCallback(async () => {
@@ -112,11 +114,16 @@ const KitchenScreen = ({ navigation }) => {
     return syncStatus === 'active' ? colors.error : colors.info || colors.primary;
   };
 
-  const activeOrders = orders.filter(o => 
+  // R8: Cocina solo trabaja pedidos FORMALES (factura/orden interna).
+  // Una propuesta ORD-… en negociacion (trato activo) nunca es comanda,
+  // aunque su estado diga Pendiente.
+  const formalOrders = (orders || []).filter(o => /^PED/i.test(String(o.id || o.ID_Pedido || o.ID_Orden || '')));
+
+  const activeOrders = formalOrders.filter(o =>
     ['pending', 'preparing', 'pre-orden'].includes(o.estado?.toLowerCase())
   );
   
-  const completedOrders = orders.filter(o => 
+  const completedOrders = formalOrders.filter(o =>
     ['ready', 'on_the_way', 'delivered'].includes(o.estado?.toLowerCase())
   ).reverse();
 
@@ -216,7 +223,11 @@ const KitchenScreen = ({ navigation }) => {
               <Text style={[styles.timeText, isPreOrder && { color: accentColor }]}>{item.hora || 'Ahora'}</Text>
             </View>
           </View>
-          <Text style={[styles.customerName, { color: textColor }]}>{item.cliente}</Text>
+          <Text style={[styles.customerName, { color: textColor }]} numberOfLines={1}>
+            {(item.cliente && item.cliente.trim().toLowerCase() !== 'usuario' && item.cliente.trim().toLowerCase() !== 'invitado')
+              ? item.cliente
+              : (item.email || item.NombreUser || item.cliente || 'Cliente')}
+          </Text>
           <View style={{ flex: 1, marginTop: spacing.sm }}>
             {item.items && item.items.map((prod, idx) => (
               <View key={idx} style={{ marginBottom: 6 }}>
@@ -280,7 +291,7 @@ const KitchenScreen = ({ navigation }) => {
         >
           <Ionicons name="menu" size={26} color={colors.text.primary} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>🍳 Monitor de Cocina</Text>
+        <Text style={styles.headerTitle}>{txt.kitchenTitle || '🍳 Monitor de Cocina'}</Text>
         <TouchableOpacity onPress={() => {
             showAlert('Cerrar Sesión', '¿Estás seguro de que quieres salir?', [
               { text: 'Cancelar', style: 'cancel' },
@@ -322,7 +333,7 @@ const KitchenScreen = ({ navigation }) => {
       </View>
       <ScrollView contentContainerStyle={styles.listContainer} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />}>
         <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: colors.primary }]}>🔥 COMANDAS ACTIVAS ({activeOrders.length})</Text>
+          <Text style={[styles.sectionTitle, { color: colors.primary }]}>{(txt.kitchenActiveTitle || '🔥 COMANDAS ACTIVAS')} ({activeOrders.length})</Text>
         </View>
         <View style={styles.gridContainer}>
           {activeOrders.map(item => <View key={item.id} style={styles.gridItem}>{renderOrderItem({ item })}</View>)}

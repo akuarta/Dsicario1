@@ -55,8 +55,13 @@ export const clearCheckoutSession = async () => {
   }
 };
 
-export const isSessionExpired = (session, now = Date.now()) =>
-  !!session?.createdAt && (now - session.createdAt) > CHECKOUT_TTL_MS;
+export const isSessionExpired = (session, now = Date.now()) => {
+  if (!session?.createdAt) return false;
+  // R2: una transferencia en espera de verificacion del propietario
+  // nunca vence por TTL; la cierra el dueno, no el reloj.
+  if (session.step === 'awaiting_verification') return false;
+  return (now - session.createdAt) > CHECKOUT_TTL_MS;
+};
 
 export const ownerMatches = (session, userId, email) => {
   const sid = String(session?.userId || '').trim().toLowerCase();

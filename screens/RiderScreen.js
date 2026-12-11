@@ -74,11 +74,19 @@ const RiderScreen = ({ navigation, route }) => {
   const loadRiderTratos = useCallback(async () => {
     try {
       const rows = await fetchSheetRows('Tratos');
+      // Identidad del rider: sus tratos son los asignados a SU id O a SU
+      // email. Antes solo el id corto (DS01) y una cuenta rider distinta
+      // (DLV01) veia la lista vacia aunque el servidor si los tuviera.
+      const myIds = new Set([
+        String(riderId || '').trim().toLowerCase(),
+        String(contextUserId || '').trim().toLowerCase(),
+        String(user?.email || '').trim().toLowerCase(),
+      ].filter(Boolean));
       const mine = (rows || []).filter(r => {
-        const rid = String(r.id_rider || r.ID_Rider || '').trim();
-        if (rid && riderId && rid.toLowerCase() === String(riderId).toLowerCase()) return true;
+        const rid = String(r.id_rider || r.ID_Rider || '').trim().toLowerCase();
+        if (rid && myIds.has(rid)) return true;
         const em = String(r.email || r.Email || '').trim().toLowerCase();
-        return !!em && !!user?.email && em === String(user.email).trim().toLowerCase();
+        return !!em && myIds.has(em);
       });
       // Trato aceptado sin pedido formal y vencido = el cliente perdio
       // el pedido (app cerrada/sin reanudar): cancelarlo en el servidor
@@ -113,8 +121,11 @@ const RiderScreen = ({ navigation, route }) => {
         }
       }
       setRiderTratos(mine.map(r => mapOrderData(r)));
+      // Si la pestana TRATOS quedo restaurada sin tratos tuyos, no
+      // atrapar al rider ahi: volver a RECOGER (donde hay trabajo).
+      if (mine.length === 0) setActiveTab(prev => (prev === 'tratos' ? 'ready' : prev));
     } catch (e) { console.warn('[Tratos] load fallo:', e?.message || e); }
-  }, [riderId, user?.email]);
+  }, [riderId, contextUserId, user?.email]);
   useEffect(() => { loadRiderTratos(); }, [loadRiderTratos]); 
   const [orders, setOrders] = useState([]);
   const [stats, setStats] = useState({ 
@@ -914,6 +925,22 @@ const RiderScreen = ({ navigation, route }) => {
               <View style={styles.itemsBrief}>
                  <Text style={styles.itemsText} numberOfLines={2}>{item.items?.map(i => `${i.cantidad}x ${i.nombre}`).join(', ') || 'Sin items'}</Text>
               </View>
+
+              {/* R11: vuelto en efectivo — quien entrega debe verlo. */}
+              {(() => {
+                const dev = parseFloat(item.Devuelta ?? item.devuelta ?? 0) || 0;
+                const pag = parseFloat(item.Pagado ?? item.pagado ?? 0) || 0;
+                const metodo = String(item.metodo || item.TipoPago || '').toLowerCase();
+                const esEfectivo = metodo.includes('efectivo') || metodo === 'cash';
+                if (!esEfectivo || pag <= 0) return null;
+                return (
+                  <View style={{ marginTop: 8, backgroundColor: dev > 0 ? colors.warning + '20' : colors.success + '15', borderWidth: 1, borderColor: dev > 0 ? colors.warning : colors.success, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>
+                    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ color: dev > 0 ? colors.warning : colors.success, fontWeight: '800', fontSize: 13 }}>
+                      {dev > 0 ? `💵 VUELTO: ${formatPrice(dev)} (pagó ${formatPrice(pag)})` : `💵 Pagado completo: ${formatPrice(pag)}`}
+                    </Text>
+                  </View>
+                );
+              })()}
 
               {isReady && !isAssignedToMe && (
                 <TouchableOpacity 

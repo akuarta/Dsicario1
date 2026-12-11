@@ -19,7 +19,10 @@ import { useThemeMode } from '../contexts/ThemeContext';
 import { useCart } from '../contexts/AppContext';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
 import { showAlert } from '../utils/showAlert';
-import { saveBusinessInfo, savePaymentMethod, saveTransferDetail, deleteTransferDetail } from '../utils/api';
+import { saveBusinessInfo, savePaymentMethod, saveTransferDetail, deleteTransferDetail, fetchPendingTransfers, verifyTransfer } from '../utils/api';
+import AppButton from '../components/ui/AppButton';
+import ButtonRow from '../components/ui/ButtonRow';
+import GlassPanel from '../components/GlassPanel';
 import { useUser } from '../contexts/UserContext';
 import AccessDeniedScreen from '../components/AccessDeniedScreen';
 
@@ -41,6 +44,50 @@ const ConfigPaymentMethodsScreen = () => {
   const [tempPaymentNotes, setTempPaymentNotes] = useState({});
   const [tempPaymentNote, setTempPaymentNote] = useState('');
   const [customMethod, setCustomMethod] = useState('');
+
+  // R2: transferencias en espera de verificacion del propietario.
+  const [pendingTransfers, setPendingTransfers] = useState([]);
+  const [verifyingId, setVerifyingId] = useState(null);
+
+  const loadPendingTransfers = async () => {
+    const list = await fetchPendingTransfers();
+    setPendingTransfers(list);
+  };
+
+  useEffect(() => { if (isAdmin) loadPendingTransfers(); }, [isAdmin]);
+
+  const handleVerifyTransfer = (t, approved) => {
+    if (verifyingId) return;
+    const run = async () => {
+      setVerifyingId(t.orderId);
+      try {
+        const res = await verifyTransfer(t.orderId, approved);
+        if (!res?.success) throw new Error(res?.message || 'El servidor no confirmo la verificacion');
+        await loadPendingTransfers();
+        showAlert(
+          approved ? 'Transferencia verificada' : 'Transferencia rechazada',
+          approved
+            ? `Pedido formalizado como ${res.formalId || 'PED…'} y visible en el Centro.`
+            : 'El pedido no se formalizo: el cliente no recibe codigo ni confirmacion.'
+        );
+      } catch (e) {
+        console.warn('[R2] verificacion fallo:', e?.message || e);
+        showAlert('Error al verificar', 'El servidor no confirmo el cambio. Tu pantalla no cambio: intentalo de nuevo.');
+      } finally {
+        setVerifyingId(null);
+      }
+    };
+    showAlert(
+      approved ? 'Verificar transferencia' : 'Rechazar transferencia',
+      approved
+        ? `¿Confirmas que recibiste ${'$' + (t.total || 0)} (${t.banco || 'banco'}) del pedido ${t.orderId}? Al aprobar, recien entonces se crea el codigo PED y el pedido entra al Centro.`
+        : `¿Rechazas la transferencia del pedido ${t.orderId}? El pedido NO se formalizara y el trato quedara cancelado.`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: approved ? 'Sí, verificar' : 'Sí, rechazar', style: approved ? 'default' : 'destructive', onPress: run },
+      ]
+    );
+  };
 
   // Estados para Cuentas Bancarias (Transferencias)
   const [transferModalVisible, setTransferModalVisible] = useState(false);
@@ -154,6 +201,56 @@ const ConfigPaymentMethodsScreen = () => {
         <Text style={{ color: colors.text.secondary, marginBottom: 15, fontSize: 13, textAlign: 'center' }}>
           Activa los métodos de pago que deseas aceptar. También puedes añadir nuevos.
         </Text>
+
+        {/* R2: verificacion del propietario. Sin este paso, una
+            transferencia en espera NUNCA se formaliza. */}
+        <Text style={{ color: colors.text.primary, fontSize: 16, fontWeight: '700', marginBottom: 4, marginTop: 6, textAlign: 'center' }}>
+          Transferencias por verificar ({pendingTransfers.length})
+        </Text>
+        <Text style={{ color: colors.text.secondary, marginBottom: 12, fontSize: 12, textAlign: 'center' }}>
+          Solo tras tu verificación —cuando el dinero te llegó— el pedido recibe su código y entra al Centro.
+        </Text>
+        {pendingTransfers.length === 0 ? (
+          <Text style={{ color: colors.text.secondary, fontSize: 13, textAlign: 'center', marginBottom: 16 }}>
+            Sin transferencias en espera.
+          </Text>
+        ) : pendingTransfers.map(t => (
+          <GlassPanel key={t.idTransferencia || t.orderId} intensity={10} style={{ marginBottom: 12, padding: 14 }}>
+            <Text numberOfLines={1} style={{ color: colors.text.primary, fontWeight: '800', fontSize: 15 }}>
+              Pedido {t.orderId} · ${t.total || 0}
+            </Text>
+            <Text numberOfLines={1} style={{ color: colors.text.secondary, fontSize: 13, marginTop: 4 }}>
+              {t.banco || 'Banco'} · {t.titular || 'Titular'}
+            </Text>
+            <Text numberOfLines={1} style={{ color: colors.text.secondary, fontSize: 12, marginTop: 2 }}>
+              {t.emailCliente || ''} · {t.fecha || ''}
+            </Text>
+            {!!t.voucher && (
+              <Text numberOfLines={1} style={{ color: colors.primary, fontSize: 12, marginTop: 4 }}>
+                Comprobante: {String(t.voucher).slice(0, 60)}
+              </Text>
+            )}
+            <ButtonRow style={{ marginTop: 10 }}>
+              <AppButton
+                size="sm"
+                variant="success"
+                icon="check-circle"
+                title="Verificar"
+                loading={verifyingId === t.orderId}
+                disabled={!!verifyingId}
+                onPress={() => handleVerifyTransfer(t, true)}
+              />
+              <AppButton
+                size="sm"
+                variant="danger"
+                icon="times-circle"
+                title="Rechazar"
+                disabled={!!verifyingId}
+                onPress={() => handleVerifyTransfer(t, false)}
+              />
+            </ButtonRow>
+          </GlassPanel>
+        ))}
         
         {Array.from(new Set([...PREDEFINED_METHODS, ...tempPaymentMethods])).map(method => {
           const isEnabled = tempPaymentMethods.includes(method);

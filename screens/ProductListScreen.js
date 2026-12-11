@@ -32,6 +32,7 @@ import { getThemeColors, spacing, typography, borders, shadows } from '../theme/
 import { showAlert } from '../utils/showAlert';
 import { useThemeMode } from '../contexts/ThemeContext';
 import { useDataSync } from '../contexts/AppContext';
+import { evalBusinessOpen } from '../utils/apiCore';
 import { useGlobalStyles } from '../styles/globalStyles';
 import { useAuth } from '../contexts/AuthContext';
 import { useFavorites } from '../contexts/FavoritesContext';
@@ -107,7 +108,14 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
     role?.toLowerCase().includes('delivery') ||
     role?.toLowerCase().includes('repartidor') ||
     role?.toLowerCase().includes('mesero');
-  const isPreOrderMode = !!businessInfo?.closed;
+  // Condicion del propietario (horario manda salvo override manual):
+  // ABIERTO -> Explorar normal, PRE-ORDEN solo pre_orden?;
+  // CERRADO -> Inicio y Explorar BLOQUEADOS a solo pre-orden: todo el
+  // catalogo se ve marcado [PRE] y es lo unico vendible.
+  const isBusinessOpenNow = evalBusinessOpen(businessInfo);
+  const isBusinessClosedNow = !isBusinessOpenNow;
+  // Pre-orden por PESTAÑA; el cierre manda la visibilidad (abajo).
+  const isPreOrderMode = mode === 'preorder' || route.params?.mode === 'preorder' || isBusinessClosedNow;
   const isInicio = mode === 'inicio' || route.params?.mode === 'inicio';
   const isExplorar = mode === 'explorar' || route.params?.mode === 'explorar';
   const isWaiterWorkFlow = isWaiterMode && !!activeWaiterSession?.cliente;
@@ -127,15 +135,25 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
   }, [activeStaffMode]);
 
   const filterOptions = useMemo(() => {
+    // Textos de negocio desde el servidor (R12). El respaldo solo vive
+    // mientras TextosNegocio aun no existe en Principal; en cuanto el
+    // dato llega, la pantalla lo usa sin recompilar.
+    const specialLabel = businessInfo?.texts?.specialTodayLabel || 'Especial del día';
+    const sugerenciaLabel = businessInfo?.texts?.suggestionsLabel || 'Sugerencia';
     if (isPreOrderMode) {
       return [
-        { key: 'all', label: 'Todos', icon: 'list' },
-        { key: 'preorder_only', label: 'Pre orden', icon: 'clock' },
-        { key: 'suggestions', label: 'Sugerencia', icon: 'thumbs-up' },
+        { key: 'all', label: businessInfo?.texts?.preorderAllLabel || 'Todos', icon: 'list' },
+        { key: 'preorder_only', label: businessInfo?.texts?.preorderOnlyLabel || 'Pre orden', icon: 'clock' },
+        { key: 'special-today', label: specialLabel, icon: 'star' },
+        { key: 'suggestions', label: sugerenciaLabel, icon: 'thumbs-up' },
       ];
     }
     return [
-      { key: 'all', label: 'Todos', icon: 'th-large' },
+      { key: 'all', label: businessInfo?.texts?.exploreAllLabel || 'Todos', icon: 'th-large' },
+      // Edicion especial/limitada del dia: bandera de DATOS del servidor
+      // (Edicion_Especial). La seccion se muestra siempre en Explorar;
+      // su texto viene de TextosNegocio y gana en cuanto el dato existe.
+      { key: 'special-today', label: specialLabel, icon: 'star' },
       { key: 'available', label: 'Disponibles', icon: 'check-circle' },
       { key: 'offers', label: 'Ofertas', icon: 'tag' },
       { key: 'bestsellers', label: 'Más Vendidos', icon: 'fire' },
@@ -143,7 +161,8 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
       { key: 'house-specials', label: 'De la Casa', icon: 'home' },
       { key: 'high-rated', label: 'Mejor Valorados', icon: 'star' },
     ];
-  }, [isPreOrderMode]);
+    // businessInfo.texts/password: la seccion aparece apenas llega el dato.
+  }, [isPreOrderMode, businessInfo?.texts]);
 
   // 5. Callbacks
   const clearSearch = useCallback(() => {
@@ -200,6 +219,17 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
       setSelectedFilter(route.params.filter);
     }
   }, [route.params?.filter]);
+
+  // PRE-ORDEN entra YA filtrada (solo productos con pre_orden? del servidor):
+  // nunca se ve "todo" en esa pestaña.
+  // CERRADO (por horario o manual): Inicio y Explorar quedan BLOQUEADOS a
+  // solo pre-orden — el filtro se fuerza a preorder_only en toda la pantalla
+  // y todo el catalogo visible se marca [PRE] al agregar al carrito.
+  useEffect(() => {
+    if (isBusinessClosedNow) setSelectedFilter('preorder_only');
+    else if (isPreOrderMode) setSelectedFilter('preorder_only');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPreOrderMode, isBusinessClosedNow]);
 
   // 7. Action Handlers
   const handleIniciarMesa = async () => {
@@ -350,6 +380,7 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
 
     // Filtros específicos
     if (selectedFilter !== 'all') {
+      if (selectedFilter === 'special-today') result = result.filter(p => p.edicionEspecial);
       if (selectedFilter === 'available') result = result.filter(p => !p.agotado);
       if (selectedFilter === 'offers') result = result.filter(p => p.enOferta || p.descuento > 0);
       if (selectedFilter === 'bestsellers') result = result.filter(p => p.masVendido);
@@ -358,8 +389,9 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
       if (selectedFilter === 'preorder_only') result = result.filter(p => p.isPreOrder);
     }
 
-    // ↕️ Ordenamiento Final: Mandar agotados al final
+    // ↕️ Ordenamiento Final: la edicion especial va primero; agotados al final.
     return [...result].sort((a, b) => {
+      if (!!a.edicionEspecial !== !!b.edicionEspecial) return a.edicionEspecial ? -1 : 1;
       if (a.agotado === b.agotado) return 0;
       return a.agotado ? 1 : -1;
     });
@@ -742,10 +774,10 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
           </TouchableOpacity>
         )}
 
-        {businessInfo?.closed && (
+        {isBusinessClosedNow && (
           <View style={{ backgroundColor: darkMode ? colors.primary + '30' : '#2D0050', paddingVertical: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
             <FontAwesome5 name="moon" size={14} color={darkMode ? colors.primary : '#B19CD9'} />
-            <Text style={{ color: darkMode ? colors.text.primary : '#E6E6FA', fontWeight: 'bold', fontSize: 13 }}>MODO PRE-ORDEN ACTIVO: RECIBE AL ABRIR 🌙</Text>
+            <Text style={{ color: darkMode ? colors.text.primary : '#E6E6FA', fontWeight: 'bold', fontSize: 13 }}>{businessInfo?.texts?.closedBanner || 'MODO PRE-ORDEN ACTIVO: RECIBE AL ABRIR 🌙'}</Text>
           </View>
         )}
 
@@ -900,10 +932,10 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
           placeholder="Buscar en DSicario..."
           filterActive={showFilters}
         />
-        {businessInfo?.closed && (
+        {isBusinessClosedNow && (
           <View style={{ backgroundColor: darkMode ? colors.primary + '30' : '#2D0050', paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
             <FontAwesome5 name="moon" size={12} color={darkMode ? colors.primary : '#B19CD9'} />
-            <Text style={{ color: darkMode ? colors.text.primary : '#E6E6FA', fontWeight: 'bold', fontSize: 12 }}>MODO PRE-ORDEN 🌙</Text>
+            <Text style={{ color: darkMode ? colors.text.primary : '#E6E6FA', fontWeight: 'bold', fontSize: 12 }}>{businessInfo?.texts?.closedBannerShort || 'MODO PRE-ORDEN 🌙'}</Text>
           </View>
         )}
 
@@ -1198,24 +1230,25 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
         )}
       </View>
 
-      {/* ➕ Botón Flotante Adaptativo */}
-      {((isEditorMode && isAdmin && !isClientMode) || selectedFilter === 'suggestions') && (
-        <TouchableOpacity 
-          style={[styles.fabAdd, selectedFilter === 'suggestions' && { backgroundColor: colors.primary }]}
+      {/* Flotante SUGERIR — SOLO en PRE-ORDEN (cliente propone un producto
+          que le gustaría que vendiéramos; se guarda en 'productos sugeridos').
+          El '+' de editor del admin se mantiene separado. */}
+      {(isPreOrderMode || (isEditorMode && isAdmin && !isClientMode)) && (
+        <TouchableOpacity
+          style={[styles.fabAdd, isPreOrderMode && { backgroundColor: colors.primary }]}
           onPress={() => {
-            if (selectedFilter === 'suggestions') {
-              // Navegar al editor con flags de sugerencia
-              navigation.navigate('ProductEditor', { 
+            if (isPreOrderMode) {
+              navigation.navigate('ProductEditor', {
                 product: { isSuggestion: true },
-                isSuggestionFlow: true 
+                isSuggestionFlow: true
               });
             } else {
               navigation.navigate('ProductEditor');
             }
           }}
         >
-          <FontAwesome5 name={selectedFilter === 'suggestions' ? "lightbulb" : "plus"} size={24} color="#FFF" />
-          {selectedFilter === 'suggestions' && (
+          <FontAwesome5 name={isPreOrderMode ? "lightbulb" : "plus"} size={24} color="#FFF" />
+          {isPreOrderMode && (
             <Text style={{ color: '#FFF', fontSize: 10, fontWeight: 'bold' }}>SUGERIR</Text>
           )}
         </TouchableOpacity>

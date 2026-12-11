@@ -94,6 +94,19 @@ function doPost(e) {
       return createJsonResponse({ success: true, key: propKey, value: value || null });
     }
 
+    // R2: verificacion del propietario sobre una transferencia en
+    // espera. Solo aqui se formaliza: mismo flujo de una vez, sin
+    // endpoint publico paralelo. La identidad/verificacion vive en
+    // los datos de la fila; el llamador debe ser el propietario (la
+    // accion llega por el canal autenticado de la app del dueno).
+    if (action === "VERIFY_TRANSFER") {
+      try {
+        return createJsonResponse(verificarTransferencia_(ss, body));
+      } catch (err) {
+        return createJsonResponse({ success: false, message: err.message });
+      }
+    }
+
     if (action === "SEND_FCM") {
       const rawToken = body.token || '';
       const title = body.title || 'DSicario';
@@ -339,6 +352,11 @@ function doPost(e) {
           return "";
         });
         sheet.appendRow(nr);
+        // R10: comprobante nuevo en espera -> aviso inmediato al dueno.
+        if (String(sheetName || '').toLowerCase().trim() === 'transferencias'
+          && String(data.Estado_Verif || data.estado_verif || '').toLowerCase() === 'esperando') {
+          try { avisarComprobanteAlPropietario_(ss, data); } catch (e) { console.warn('[R10] disparo fallo: ' + e.message); }
+        }
         return createJsonResponse({ success: true, message: "OK" });
       }
     }
@@ -577,6 +595,61 @@ function sendExpoPushToUser_(rawTokens, title, body, dataPayload) {
  * Notifica al rider Y al cliente cuando cambia el estado de un pedido.
  * Se ejecuta desde el handler UPSERT/UPDATE si detecta cambio de estado.
  */
+/**
+ * R10: aviso al propietario/encargado cuando un cliente sube un
+ * comprobante de transferencia (fila nueva en Transferencias con
+ * Estado_Verif='esperando'). Push FCM/Expo al token del dueno desde
+ * la hoja Usuarios (usertype Owner/Admin); deduplicado por Id_tranf
+ * con CacheService para no repetir si GAS reintenta la escritura.
+ * Nunca lanza: si falla, solo se registra y la verificacion sigue
+ * disponible en Configuracion > Metodos de Pago.
+ */
+function avisarComprobanteAlPropietario_(ss, transferData) {
+  try {
+    var orderId = String(transferData.ID_Pedido || transferData.id_pedido || '').trim();
+    var trfId = String(transferData.Id_tranf || transferData.id_tranf || orderId || ''),
+      dedupKey = 'aviso_comprobante_' + trfId;
+    var cache = CacheService.getScriptCache();
+    if (cache.get(dedupKey)) { console.log('[R10] aviso ya enviado para ' + trfId + '; se omite duplicado'); return; }
+    cache.put(dedupKey, '1', 3600);
+
+    var total = transferData.Total || transferData.total || '';
+    var banco = transferData.Banco || transferData.banco || 'Banco';
+    var titulo = '🧾 Comprobante de transferencia';
+    var cuerpo = 'Pedido #' + String(orderId).slice(-6) + ' · $' + total + ' (' + banco + '). Verifícalo en Configuración → Métodos de Pago.';
+
+    var usuarios = ss.getSheetByName('Usuarios');
+    if (!usuarios) { console.warn('[R10] hoja Usuarios no encontrada'); return; }
+    var uHeaders = usuarios.getRange(1, 1, 1, usuarios.getLastColumn()).getValues()[0];
+    var uLower = uHeaders.map(function (h) { return String(h).toLowerCase().trim(); });
+    var cTipo = uLower.indexOf('usertype');
+    var cToken = uLower.indexOf('pushtoken');
+    if (cTipo === -1 || cToken === -1) { console.warn('[R10] columnas usertype/pushtoken no encontradas'); return; }
+    var lastRowU = usuarios.getLastRow();
+    if (lastRowU < 2) return;
+    var uVals = usuarios.getRange(2, 1, lastRowU - 1, uHeaders.length).getValues();
+    var sa = null;
+    try { sa = _getServiceAccount_(); } catch (e) {}
+    var enviados = 0;
+    for (var i = 0; i < uVals.length; i++) {
+      var tipo = String(uVals[i][cTipo] || '').toLowerCase();
+      if (tipo !== 'owner' && tipo !== 'admin') continue;
+      var tokRaw = String(uVals[i][cToken] || '').trim();
+      if (!tokRaw) continue;
+      if (tokRaw.indexOf('{FCM}') === 0 && sa) {
+        var r = sendFcmV1_(tokRaw.replace(/^\{FCM\}/, ''), titulo, cuerpo, { orderId: orderId, screen: 'ConfigPaymentMethods' });
+        if (r && r.success) enviados++;
+      } else {
+        sendExpoPushToUser_(tokRaw, titulo, cuerpo, { orderId: orderId, screen: 'ConfigPaymentMethods' });
+        enviados++;
+      }
+    }
+    console.log('[R10] aviso de comprobante enviado a ' + enviados + ' propietario(s) para ' + orderId);
+  } catch (e) {
+    console.warn('[R10] aviso fallo (la verificacion sigue en Configuracion): ' + e.message);
+  }
+}
+
 function notifyOrderStatusChange_(ss, orderData, oldEstado, sheetName) {
   const newEstado = (orderData.estado || '').toLowerCase().trim();
   const estadosNotificables = ['accepted', 'aceptado', 'on_the_way', 'en camino', 'ready', 'listo', 'delivered', 'entregado', 'cancelled', 'cancelado', 'pending', 'pendiente', 'preparing', 'preparando'];
@@ -1011,10 +1084,23 @@ function cancelarTratosAbandonados_() {
   var pedSheet = ss.getSheetByName('Pedidos');
   if (!pedSheet) return;
   var pedidos = resolveSheetData('Pedidos');
+  // R2: si la propuesta tiene transferencia en espera de verificacion
+  // del propietario, el TTL de abandono NO la toca: su confirmacion
+  // depende del dueno, no del reloj.
+  var enEsperaVerif = {};
+  try {
+    resolveSheetData('Transferencias').forEach(function (t) {
+      var pid2 = String(t.ID_Pedido || t.id_pedido || '').split('.')[0].trim();
+      var ev = String(t.Estado_Verif || t.estado_verif || '').toLowerCase();
+      if (pid2 && ev === 'esperando') enEsperaVerif[pid2] = true;
+    });
+  } catch (e) {}
+
   var candidatas = [];
   pedidos.forEach(function (row, idx) {
     var id = String(row.ID_Pedido || row.id_pedido || '').trim();
     if (!/^ORD-/i.test(id)) return;
+    if (enEsperaVerif[id.split('.')[0].trim()]) return;
     var st = String(row.Estado || row.estado || '').toLowerCase().trim();
     if (st !== 'propuesta' && st !== 'proposal' && st !== 'aceptado' && st !== 'accepted') return;
     var age = _edadPropuestaMs_(id, row.Fecha || row.fecha, row.Entrada || row.entrada);
@@ -1041,4 +1127,183 @@ function cancelarTratosAbandonados_() {
       console.error('[TratosAbandonados] fallo con ' + c.id + ': ' + e.message);
     }
   });
+}
+
+/**
+ * ─── R2: verificación del propietario sobre la transferencia ────────
+ * El cliente solo deja evidencia (Transferencias con Estado_Verif =
+ * 'esperando'). Nada se formaliza hasta que el propietario ejecuta
+ * VERIFY_TRANSFER aprobado: ahí recién se acuña el PED necesario,
+ * se crea el pedido Pendiente visible, se notifica al cliente y se
+ * marca la fila Pagado?=SI / Continuar?=SI. Rechazada: el pedido
+ * jamás existe y el trato queda cancelado, sin premio por TTL.
+ * Espejo Supabase (misma tabla) con la key de Script Properties.
+ */
+function _sbReq_(method, path, body) {
+  var props = PropertiesService.getScriptProperties();
+  var url = props.getProperty('SUPABASE_URL');
+  var key = props.getProperty('SUPABASE_ANON_KEY') || props.getProperty('SUPABASE_KEY');
+  if (!url || !key) throw new Error('SUPABASE_URL/KEY no configuradas');
+  var opts = {
+    method: method,
+    headers: { 'apikey': key, 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json', 'Prefer': 'return=representation' },
+    muteHttpExceptions: true
+  };
+  if (body !== undefined) opts.payload = JSON.stringify(body);
+  var resp = UrlFetchApp.fetch(url.replace(/\/$/, '') + '/rest/v1/' + path, opts);
+  if (resp.getResponseCode() >= 400) throw new Error('Supabase ' + resp.getResponseCode() + ': ' + resp.getContentText().slice(0, 200));
+  var txt = resp.getContentText();
+  return txt ? JSON.parse(txt) : [];
+}
+
+function verificarTransferencia_(ss, body) {
+  var orderId = String(body.orderId || '').trim();
+  var approved = !!body.approved;
+  if (!orderId) return { success: false, message: 'orderId requerido' };
+
+  var sheet = ss.getSheetByName('Transferencias');
+  if (!sheet) return { success: false, message: "Hoja 'Transferencias' no encontrada" };
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0]
+    .map(function (h) { return String(h || ''); });
+  var lower = headers.map(function (h) { return String(h).toLowerCase(); });
+  function col(name) { return lower.indexOf(String(name).toLowerCase()); }
+  var cIdPedido = col('ID_Pedido');
+  var cPagado = col('Pagado?');
+  var cContinuar = col('Continuar?');
+  var cEstado = col('Estado_Verif');
+
+  var foundRow = -1;
+  var found = null;
+  if (sheet.getLastRow() >= 2 && cIdPedido !== -1) {
+    var vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, headers.length).getValues();
+    for (var i = 0; i < vals.length; i++) {
+      if (String(vals[i][cIdPedido] || '').split('.')[0].trim() === orderId.split('.')[0].trim()) {
+        foundRow = i + 2; found = vals[i]; break;
+      }
+    }
+  }
+  if (foundRow === -1) return { success: false, message: 'Transferencia no encontrada para ' + orderId };
+
+  var estadoIdx = cEstado !== -1 ? cEstado : -1;
+  var estadoActual = estadoIdx !== -1 ? String(found[estadoIdx] || '').toLowerCase() : '';
+  if (estadoActual === 'aprobada' || estadoActual === 'rechazada') {
+    return { success: false, message: 'Ya resuelta (' + estadoActual + '); no se puede reverificar' };
+  }
+
+  // 1) Marcar la fila de la transferencia (lo que el propietario decidio).
+  var row = sheet.getRange(foundRow, 1, 1, headers.length).getValues()[0];
+  if (cPagado !== -1) row[cPagado] = approved ? 'SI' : 'NO';
+  if (cContinuar !== -1) row[cContinuar] = approved ? 'SI' : 'NO';
+  if (estadoIdx !== -1) row[estadoIdx] = approved ? 'aprobada' : 'rechazada';
+  sheet.getRange(foundRow, 1, 1, headers.length).setValues([row]);
+
+  // 2) Fuente de items: la propuesta ORD-... en pedidos (GAS), si existe;
+  //    si no, el detalle guardado en la propia transferencia no aplica y
+  //    se rechaza sin formalizar.
+  var pedidosRows = resolveSheetData('Pedidos');
+  var prop = null;
+  for (var j = 0; j < pedidosRows.length; j++) {
+    var pid = String(pedidosRows[j].ID_Pedido || pedidosRows[j].id_pedido || '').trim();
+    if (pid.split('.')[0].trim() === orderId.split('.')[0].trim()) { prop = pedidosRows[j]; break; }
+  }
+  if (!prop) {
+    return { success: false, message: 'Propuesta no encontrada; no se formaliza sin items' };
+  }
+
+  if (!approved) {
+    // Rechazada: el pedido NUNCA se crea; el trato queda cancelado.
+    try { _archivarTratoServidor_(ss, prop, orderId, 'cancelado'); } catch (e) {}
+    try { _sbReq_('PATCH', 'tratos?id_pedido=eq.' + encodeURIComponent(orderId), { estado: 'cancelado' }); } catch (e) {}
+    try { _sbReq_('DELETE', 'pedidos?id_pedido=eq.' + encodeURIComponent(orderId)); } catch (e) {}
+    return { success: true, approved: false, message: 'Transferencia rechazada; pedido no formalizado' };
+  }
+
+  // 3) Aprobada: recien ahora nace el codigo formal y el pedido visible.
+  var pedSheet = ss.getSheetByName('Pedidos') || ss.insertSheet('Pedidos');
+  var pedHeaders = pedSheet.getRange(1, 1, 1, pedSheet.getLastColumn()).getValues()[0]
+    .map(function (h) { return String(h || ''); });
+  var pedMax = 0;
+  pedidosRows.forEach(function (r) {
+    var id = String(r.ID_Pedido || r.id_pedido || '');
+    var m = id.match(/^PED0*(\d+)$/i);
+    if (m) pedMax = Math.max(pedMax, parseInt(m[1], 10));
+  });
+  var formalId = 'PED' + String(pedMax + 1).padStart(2, '0');
+
+  var pLower = {};
+  Object.keys(prop).forEach(function (k) { pLower[String(k).toLowerCase().trim()] = prop[k]; });
+  var formal = pedHeaders.map(function (h) {
+    var v = pLower[String(h).toLowerCase().trim()];
+    return v === undefined || v === null ? '' : v;
+  });
+  var peLower = pedHeaders.map(function (h) { return String(h).toLowerCase(); });
+  function setCol(map, name, value) {
+    var idx = map.indexOf(String(name).toLowerCase());
+    if (idx !== -1) formal[idx] = value;
+    return formal;
+  }
+  setCol(peLower, 'ID_Pedido', formalId);
+  setCol(peLower, 'Estado', 'Pendiente');
+  setCol(peLower, 'Pagado?', 'SI');
+  setCol(peLower, 'Ref_Pago', pLower.ref_pago || 'Voucher verificado');
+  pedSheet.appendRow(formal);
+  _archivarTratoServidor_(ss, prop, orderId, 'aceptado');
+  // Alinear la fila del trato con el formal recien creado.
+  try {
+    var trSheet = ss.getSheetByName('Tratos');
+    if (trSheet) {
+      var tHeaders = trSheet.getRange(1, 1, 1, trSheet.getLastColumn()).getValues()[0];
+      var tLower = tHeaders.map(function (h) { return String(h).toLowerCase(); });
+      var tIdPed = tLower.indexOf('id_pedido');
+      var tFormal = tLower.indexOf('id_pedido_formal');
+      var tLast = trSheet.getLastRow();
+      if (tLast >= 2 && tIdPed !== -1) {
+        var tVals = trSheet.getRange(2, 1, tLast - 1, tHeaders.length).getValues();
+        for (var k = 0; k < tVals.length; k++) {
+          if (String(tVals[k][tIdPed] || '').split('.')[0].trim() === orderId.split('.')[0].trim()) {
+            if (tFormal !== -1) tVals[k][tFormal] = formalId;
+            trSheet.getRange(k + 2, 1, 1, tHeaders.length).setValues([tVals[k]]);
+            break;
+          }
+        }
+      }
+    }
+  } catch (e) { console.warn('[R2] alinear trato formal fallo: ' + e.message); }
+
+  // 4) Espejo Supabase: crear el pedido formal y archivar la propuesta.
+  try {
+    var sbLower = {};
+    Object.keys(prop).forEach(function (k) { sbLower[String(k).toLowerCase().trim()] = prop[k]; });
+    var sbRow = {
+      id_pedido: formalId,
+      cliente: sbLower.cliente || '',
+      pedido_items: sbLower.pedido_items || '',
+      entrada: String(sbLower.entrada || ''), estado: 'Pendiente',
+      direccion: sbLower.direccion || '', total: sbLower.total || 0,
+      fecha: String(sbLower.fecha || ''), id_orden: orderId,
+      id_usuario: sbLower.id_usuario || '', email: sbLower.email || '',
+      id_rider: sbLower.id_rider || '', id_delivery: sbLower.id_delivery || '',
+      id_repartidor: sbLower.id_repartidor || '', metodo: sbLower.metodo || 'Transferencia',
+      ref_pago: sbLower.ref_pago || 'Voucher verificado',
+      tipo: sbLower.tipo || 'Domicilio', envio: sbLower.envio || 0,
+      costo_envio: sbLower.costo_envio || 0
+    };
+    _sbReq_('POST', 'pedidos', sbRow);
+    _sbReq_('PATCH', 'tratos?id_pedido=eq.' + encodeURIComponent(orderId),
+      { estado: 'aceptado', id_pedido_formal: formalId });
+    _sbReq_('DELETE', 'pedidos?id_pedido=eq.' + encodeURIComponent(orderId));
+  } catch (e) {
+    console.warn('[R2] espejo Supabase fallo (GAS ya formalizo): ' + e.message);
+  }
+
+  // 5) Avisar al cliente que el pedido por fin quedo confirmado.
+  try {
+    var copia2 = {};
+    Object.keys(prop).forEach(function (k) { copia2[k] = prop[k]; });
+    copia2.estado = 'pending';
+    copia2.ID_Pedido = formalId;
+    notifyOrderStatusChange_(ss, copia2, 'aceptado', 'Pedidos');
+  } catch (e) { console.warn('[R2] notificacion fallo: ' + e.message); }
+
+  return { success: true, approved: true, formalId: formalId, message: 'Pedido formalizado como ' + formalId };
 }

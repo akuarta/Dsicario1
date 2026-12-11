@@ -20,6 +20,7 @@ import { saveCheckoutSession, loadCheckoutSession, clearCheckoutSession, isSessi
 import { NotificationService } from '../utils/notificationService';
 import { CONFIG } from '../constants/Config';
 import { getRouteDetails } from '../utils/api';
+import { evalBusinessOpen } from '../utils/apiCore';
 import { generatePDFBase64 } from '../utils/pdfGenerator';
 import { generateInvoice } from '../utils/invoiceService';
 
@@ -352,7 +353,12 @@ export function useCheckout({ navigation, route }) {
       if (!s?.internalId) return;
       if (!ownerMatches(s, userId, email)) { await clearCheckoutSession(); return; }
       const st = (await fetchOrderStatus(s.internalId) || '').toLowerCase();
-      if (isSessionExpired(s)) {
+      // R2: una transferencia en espera de verificacion del propietario
+      // NUNCA vence por TTL: el plazo de abandono solo rige la
+      // negociacion de despacho. Sin verificacion no hay formalizacion
+      // ni cancelacion por tiempo.
+      const isAwaitingVerification = s.step === 'awaiting_verification';
+      if (!isAwaitingVerification && isSessionExpired(s)) {
         // Solo propuestas temporales ORD-…: jamas tocar un PED formal.
         const isTempProposal = /^ORD-/i.test(String(s.internalId || ''));
         if (st && isTempProposal && !['delivered', 'completed', 'paid'].includes(st)) {
@@ -375,7 +381,12 @@ export function useCheckout({ navigation, route }) {
       if (s.orderNote) setOrderNote(s.orderNote);
       const riderObj = s.rider || (s.riderId ? { id_delivery: s.riderId } : null);
       if (riderObj) { setSelectedRider(riderObj); selectedRiderRef.current = riderObj; }
-      if (st === 'accepted' || st === 'ready' || st === 'on_the_way' || s.step === 'awaiting_payment') {
+      if (isAwaitingVerification) {
+        // Transferencia en espera: restaurar el contexto SIN confirmar.
+        // El rider puede estar aceptado, pero el pedido sigue sin
+        // formalizar hasta que el propietario verifique el pago.
+        setRiderConfirmed(true);
+      } else if (st === 'accepted' || st === 'ready' || st === 'on_the_way' || s.step === 'awaiting_payment') {
         setRiderConfirmed(true);
       } else if (riderObj) {
         startWaitingCycle(s.internalId, riderObj);
@@ -413,7 +424,9 @@ export function useCheckout({ navigation, route }) {
         return;
       }
 
-      const isBusinessClosed = businessInfo?.closed === true;
+      // Cerrado efectivo = horario del servidor salvo override manual
+      // (misma evaluacion que ve el cliente en Inicio/Explorar).
+      const isBusinessClosed = !evalBusinessOpen(businessInfo);
       let oid = `ORD-${Date.now().toString(36).toUpperCase()}`;
       let reuseInternalId = '';
 
@@ -450,7 +463,9 @@ export function useCheckout({ navigation, route }) {
         items: cart,
         Total: finalTotal,
         Envio: costoEnvioCalculado,
-        Estado: isBusinessClosed ? 'Pre-orden' : (rider ? 'Propuesta' : 'Pendiente'),
+        // R8: Pedido = factura/cocina (solo tras confirmar). Sin rider
+        // confirmado aun es trato en negociacion, nunca Pendiente.
+        Estado: isBusinessClosed ? 'Pre-orden' : 'Propuesta',
         Entrada: new Date().toLocaleTimeString(),
         Fecha: new Date().toLocaleDateString(),
         Tipo: isBusinessClosed ? 'Pre-orden' : (deliveryType === 'delivery' ? 'Domicilio' : 'Local'),
@@ -510,9 +525,48 @@ export function useCheckout({ navigation, route }) {
           return;
         }
 
-        // Formalizar: rider acepto y pago/comprobante en mano. Recien
-        // ahora se genera el numero formal (PED) y la propuesta
-        // temporal (ORD-...) se borra; antes no hay pedido concretado
+        // R2 (propietario): transferencia en espera NO formaliza. El
+        // comprobante del cliente es solo evidencia pendiente de que
+        // el propietario verifique que el dinero llego. Sin esa
+        // verificacion NO hay codigo PED, NO entra al Centro/Cocina
+        // como pedido confirmado y NO se le dice "Pedido Exitoso".
+        // Solo se guarda la transferencia en espera y se persiste la
+        // negociacion local para reanudar al reabrir la app.
+        if (isTransfF) {
+          let heldImageUrl = '';
+          if (voucherImage && voucherImage.base64) {
+            heldImageUrl = await uploadVoucherImage(voucherImage.base64, currentOrderId);
+          }
+          const heldBank = businessInfo?.transferDetails?.[0] || {};
+          await saveTransferRecord({
+            orderId: currentOrderId,
+            banco: heldBank.Banco || 'Varios',
+            cuenta: heldBank.No_Cuenta || heldBank.Cuenta || '',
+            titular: heldBank.Titular || '',
+            total: finalTotal,
+            voucherImage: heldImageUrl || '',
+            email: email || '',
+            userId: userId || '',
+            riderId: selectedRider?.id_delivery || '',
+          });
+          persistCheckoutSession('awaiting_verification', currentOrderId, proposalIdsRef.current?.external || currentOrderId, selectedRider);
+          // R10: aviso inmediato al propietario/encargado (este aparato,
+          // si es staff; el push del servidor cubre el resto).
+          NotificationService.sendLocalNotification(
+            '🧾 Comprobante de transferencia',
+            `Pedido #${String(currentOrderId).slice(-6)} · $${Number(finalTotal || 0).toFixed(2)} (${heldBank.Banco || 'Banco'}). Verifícalo en Configuración → Métodos de Pago.`
+          ).catch(() => {});
+          showAlert(
+            'Transferencia en espera',
+            'Tu comprobante quedó registrado. Falta que el propietario verifique que la transferencia llegó: recién entonces tu pedido se confirma. Te avisaremos en cuanto quede confirmado.'
+          );
+          return;
+        }
+
+        // Formalizar (solo efectivo / caminos sin verificacion del
+        // propietario): rider acepto y pago en mano. Recien ahora se
+        // genera el numero formal (PED) y la propuesta temporal
+        // (ORD-...) se borra; antes no hay pedido concretado
         // ni entra al servicio de mesa/cocina como pedido formal.
         let formalOrderId = currentOrderId;
         if (proposalIdsRef.current?.internal) {
@@ -554,22 +608,9 @@ export function useCheckout({ navigation, route }) {
           currentOrderIdRef.current = formalOrderId;
         }
 
-        if (paymentType.toLowerCase().includes('transf')) {
-          let firebaseImageUrl = '';
-          if (voucherImage && voucherImage.base64) {
-            firebaseImageUrl = await uploadVoucherImage(voucherImage.base64, formalOrderId);
-          }
-
-          const selectedBank = businessInfo?.transferDetails?.[0] || {};
-          await saveTransferRecord({
-            orderId: formalOrderId,
-            banco: selectedBank.Banco || 'Varios',
-            cuenta: selectedBank.No_Cuenta || selectedBank.Cuenta || '',
-            titular: selectedBank.Titular || '',
-            total: finalTotal,
-            voucherImage: firebaseImageUrl || ''
-          });
-        }
+        // Sin bloque de transferencia aqui: ese camino ya retorno arriba
+        // (R2). El efectivo se formaliza directo, sin registro de
+        // verificacion pendiente.
 
         const isCash = paymentType.toLowerCase().includes('efectivo') || paymentType === 'cash';
         const finalPaymentData = {
@@ -604,7 +645,7 @@ export function useCheckout({ navigation, route }) {
 
       const orderData = {
         ID_Pedido: oid,
-        internalId: (deliveryType === 'delivery' && selectedRider) ? oid : undefined,
+        internalId: oid,
         orderId: oid,
         userId: userId || '',
         Cliente: waiterActiveSession ? (clientName || 'Cliente Invitado') : (username || 'Cliente App'),
@@ -613,7 +654,10 @@ export function useCheckout({ navigation, route }) {
         Total: finalTotal,
         total: finalTotal,
         Envio: costoEnvioCalculado,
-        Estado: deliveryType === 'delivery' && selectedRider ? 'Propuesta' : 'Pendiente',
+        // R1: sin rider confirmado el pedido aun NO existe como servicio:
+        // queda como propuesta temporal (invisible en el Centro) hasta
+        // formalizar con pago confirmado. El codigo PED nace ahi.
+        Estado: 'Propuesta',
         Entrada: new Date().toLocaleTimeString(),
         Fecha: new Date().toLocaleDateString(),
         Tipo: deliveryType === 'delivery' ? 'Domicilio' : 'Local',
@@ -632,25 +676,45 @@ export function useCheckout({ navigation, route }) {
       
       if (saveRes.success) {
         paymentMadeRef.current = true;
+        // R1/R8: sin rider la propuesta queda en el servidor como ORD;
+        // NO entra al Centro/Cocina como pedido hasta formalizar con
+        // pago confirmado. Solo el rider la ve en su overlay.
         if (deliveryType === 'delivery' && selectedRider && saveRes.internalId) {
           proposalIdsRef.current = { internal: saveRes.internalId, external: oid };
           persistCheckoutSession('waiting_rider', saveRes.internalId, oid, selectedRider);
+        } else if (saveRes.internalId) {
+          proposalIdsRef.current = { internal: saveRes.internalId, external: oid };
+          persistCheckoutSession('awaiting_payment', saveRes.internalId, oid, null);
         }
         if (paymentType.toLowerCase().includes('transf')) {
-          let firebaseImageUrl = '';
+          // R2: la propuesta ORD-... ya quedo guardada en el servidor
+          // con su comprobante pendiente; guardar evidencia en
+          // Transferencias y persistir la negociacion. NO formalizar,
+          // NO codigo PED, NO "Pedido Exitoso": la confirmacion llega
+          // solo tras la verificacion del propietario.
+          let heldImageUrl = '';
           if (voucherImage && voucherImage.base64) {
-            firebaseImageUrl = await uploadVoucherImage(voucherImage.base64, saveRes.internalId);
+            heldImageUrl = await uploadVoucherImage(voucherImage.base64, saveRes.internalId);
           }
 
-          const selectedBank = businessInfo?.transferDetails?.[selectedBankIdx] || businessInfo?.transferDetails?.[0] || {};
+          const heldBank = businessInfo?.transferDetails?.[selectedBankIdx] || businessInfo?.transferDetails?.[0] || {};
           await saveTransferRecord({
             orderId: saveRes.internalId,
-            banco: selectedBank.Banco || 'Varios',
-            cuenta: selectedBank.No_Cuenta || selectedBank.Cuenta || '',
-            titular: selectedBank.Titular || '',
+            banco: heldBank.Banco || 'Varios',
+            cuenta: heldBank.No_Cuenta || heldBank.Cuenta || '',
+            titular: heldBank.Titular || '',
             total: finalTotal,
-            voucherImage: firebaseImageUrl || ''
+            voucherImage: heldImageUrl || '',
+            email: email || '',
+            userId: userId || '',
+            riderId: selectedRider?.id_delivery || '',
           });
+          persistCheckoutSession('awaiting_verification', saveRes.internalId, oid, selectedRider);
+          showAlert(
+            'Transferencia en espera',
+            'Tu comprobante quedó registrado. Falta que el propietario verifique que la transferencia llegó: recién entonces tu pedido se confirma. Te avisaremos en cuanto quede confirmado.'
+          );
+          return;
         }
 
         if (deliveryType === 'delivery' && selectedRider) {
@@ -665,9 +729,13 @@ export function useCheckout({ navigation, route }) {
           });
           startWaitingCycle(finalOrderId, selectedRider);
         } else {
+          // Sin rider no hay formalizacion aqui (R1): queda propuesta.
           const finalId = saveRes.internalId || oid;
           if (saveRes.internalId) setCurrentOrderId(saveRes.internalId);
-          handleFinalSuccess(finalId);
+          showAlert(
+            'Pedido en curso',
+            'Tu pedido quedó registrado. Recibirás la confirmación cuando se complete el pago.'
+          );
         }
       }
     } catch (e) {

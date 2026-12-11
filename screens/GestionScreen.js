@@ -20,6 +20,7 @@ import { useThemeMode } from '../contexts/ThemeContext';
 import { useCart } from '../contexts/AppContext';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
 import { saveBusinessInfo } from '../utils/api';
+import { evalBusinessOpen } from '../utils/apiCore';
 import { CONFIG } from '../constants/Config';
 
 const GestionScreen = () => {
@@ -115,23 +116,29 @@ const GestionScreen = () => {
               title="Modo Gestión Empleado" 
               onPress={() => navigation.navigate('StaffModeSettings')} 
             />
-            <SettingItem 
-              icon="store" 
-              title={businessInfo?.closed ? "Estado: CERRADO" : "Estado: ABIERTO"} 
-              isSwitch 
-              value={!businessInfo?.closed} 
+            <SettingItem
+              icon="store"
+              title={evalBusinessOpen(businessInfo) ? (businessInfo?.texts?.estadoAbierto || 'Estado: ABIERTO') : (businessInfo?.texts?.estadoCerrado || 'Estado: CERRADO')}
+              isSwitch
+              value={evalBusinessOpen(businessInfo)}
               onPress={async (newValue) => {
                 setIsSaving(true);
                 try {
-                  const updatedInfo = { ...businessInfo, closed: !newValue };
+                  // Cierre manual de emergencia: apagado = cerrado.
+                  // Encender no fuerza la apertura si el horario esta
+                  // fuera de su tramo; el horario es la fuente.
+                  const updatedInfo = { ...businessInfo, closed: !newValue, aperturaManual: false };
                   const res = await saveBusinessInfo(updatedInfo);
                   if (res && res.success) {
                     updateBusinessInfo(updatedInfo);
+                    const isOpenNow = evalBusinessOpen(updatedInfo);
                     showAlert(
-                      !updatedInfo.closed ? '☀️ Negocio Abierto' : '🌙 Modo Pre-orden',
-                      !updatedInfo.closed 
-                        ? 'El local está abierto y operando normalmente.' 
-                        : 'El local ahora está cerrado. Los clientes solo pueden realizar pre-órdenes.'
+                      isOpenNow ? '☀️ Negocio Abierto' : '🌙 Modo Pre-orden',
+                      isOpenNow
+                        ? 'El local está abierto y operando normalmente.'
+                        : (!newValue
+                          ? 'El local ahora está cerrado. Inicio y Explorar quedan bloqueados a solo pre-orden.'
+                          : 'El horario del local lo mantiene cerrado en este momento.')
                     );
                   } else {
                     throw new Error(res?.message || 'Error en servidor');
@@ -142,7 +149,7 @@ const GestionScreen = () => {
                 } finally {
                   setIsSaving(false);
                 }
-              }} 
+              }}
             />
           </View>
         )}

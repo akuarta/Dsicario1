@@ -325,6 +325,19 @@ const WaiterScreen = ({ navigation }) => {
             <Text style={styles.statusText}>{status.toUpperCase()}</Text>
           </View>
         </View>
+        {/* R11: el mesero ve el vuelto antes de entregar el dinero. */}
+        {(() => {
+          const dev = parseFloat(item.Devuelta ?? item.devuelta ?? 0) || 0;
+          const pag = parseFloat(item.Pagado ?? item.pagado ?? 0) || 0;
+          const metodo = String(item.metodo || item.TipoPago || '').toLowerCase();
+          if (!(metodo.includes('efectivo') || metodo === 'cash') || pag <= 0) return null;
+          const fmt = (n) => '$' + Number(n || 0).toFixed(2);
+          return (
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ color: dev > 0 ? colors.warning : colors.success, fontWeight: '800', fontSize: 13, marginTop: 6 }}>
+              {dev > 0 ? `💵 VUELTO: ${fmt(dev)} (pagó ${fmt(pag)})` : `💵 Pagado completo: ${fmt(pag)}`}
+            </Text>
+          );
+        })()}
         <View style={styles.footer}>
           {isDraft ? (
             <View style={{ flexDirection: 'row', gap: 10, flex: 1 }}>

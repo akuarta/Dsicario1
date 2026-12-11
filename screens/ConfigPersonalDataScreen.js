@@ -6,6 +6,7 @@ import {
   ScrollView, 
   TouchableOpacity, 
   TextInput,
+  Switch,
   ActivityIndicator,
   Platform,
   StatusBar
@@ -20,6 +21,7 @@ import { useCart } from '../contexts/AppContext';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
 import { showAlert } from '../utils/showAlert';
 import { saveUser, saveBusinessInfo } from '../utils/api';
+import { normalizeBusinessSchedule, formatBusinessTime, normalizeBusinessTime, parseBusinessTime } from '../utils/apiCore';
 import LocationPickerModal from '../components/LocationPickerModal';
 
 const ConfigPersonalDataScreen = () => {
@@ -44,6 +46,15 @@ const ConfigPersonalDataScreen = () => {
     longitude: ''
   });
   const [selectedLocation, setSelectedLocation] = useState(null);
+  // Horario del local (codigo avanzado): modos diario / interdiario /
+  // lun-vie / fin-semana / personalizado y formato de hora 12/24.
+  const [scheduleMode, setScheduleMode] = useState('diario');
+  const [timeFormat, setTimeFormat] = useState('24h'); // '24h' | '12h'
+  const [horaApertura, setHoraApertura] = useState('');
+  const [horaCierre, setHoraCierre] = useState('');
+  const [horaAperturaWe, setHoraAperturaWe] = useState('');
+  const [horaCierreWe, setHoraCierreWe] = useState('');
+  const [customDays, setCustomDays] = useState(() => ({})); // { '0': {enabled, open, close}, ... }
 
   useEffect(() => {
     if (isAdmin && businessInfo) {
@@ -61,6 +72,39 @@ const ConfigPersonalDataScreen = () => {
           address: businessInfo.address || ''
         });
       }
+      const rawHorario = (businessInfo.horario && typeof businessInfo.horario === 'object') ? businessInfo.horario : {};
+      const hNorm = normalizeBusinessSchedule(rawHorario);
+      const fmt = hNorm.format;
+      const display = (v) => formatBusinessTime(v, fmt);
+      const legacySame = !rawHorario.mode || rawHorario.mode === 'same';
+      const legacyDays = Array.isArray(hNorm.same?.days) ? hNorm.same.days.map(Number) : [];
+      // El formato viejo 'same' con dias concretos (p. ej. miercoles
+      // cerrado) se muestra como Personalizado con esos dias activos.
+      // Antes se pintaba 'Diario' y al guardar abria los 7 dias.
+      const legacyPartial = legacySame && legacyDays.length !== 7;
+      const mode = legacyPartial ? 'personalizado' : (hNorm.mode === 'same' ? 'diario' : hNorm.mode);
+      setScheduleMode(mode);
+      setTimeFormat(fmt);
+      setHoraApertura(display(hNorm.same?.open));
+      setHoraCierre(display(hNorm.same?.close));
+      setHoraAperturaWe(display(hNorm.weekend?.open));
+      setHoraCierreWe(display(hNorm.weekend?.close));
+      const cd = {};
+      for (let d = 0; d <= 6; d++) {
+        if (mode === 'interdiario') {
+          const on = hNorm.same.days.includes(d);
+          cd[String(d)] = { enabled: on, open: display(hNorm.same.open), close: display(hNorm.same.close) };
+        } else if (legacyPartial) {
+          const on = legacyDays.includes(d);
+          cd[String(d)] = { enabled: on, open: on ? display(hNorm.same.open) : '', close: on ? display(hNorm.same.close) : '' };
+        } else {
+          const blk = hNorm.custom?.[String(d)];
+          cd[String(d)] = blk
+            ? { enabled: true, open: display(blk.open), close: display(blk.close) }
+            : { enabled: false, open: '', close: '' };
+        }
+      }
+      setCustomDays(cd);
     } else {
       setTempUser({
         nombre: username || '',
@@ -72,15 +116,98 @@ const ConfigPersonalDataScreen = () => {
     }
   }, [isAdmin, businessInfo, username, address, phone]);
 
+  // Cambiar 12/24 convierte lo ya escrito, sin tocar el servidor.
+  const changeTimeFormat = (next) => {
+    if (next === timeFormat) return;
+    const conv = (v) => formatBusinessTime(v, next);
+    setHoraApertura((v) => conv(v));
+    setHoraCierre((v) => conv(v));
+    setHoraAperturaWe((v) => conv(v));
+    setHoraCierreWe((v) => conv(v));
+    setCustomDays((prev) => {
+      const out = {};
+      for (let d = 0; d <= 6; d++) {
+        const cd = prev[String(d)] || { enabled: false, open: '', close: '' };
+        out[String(d)] = { ...cd, open: conv(cd.open), close: conv(cd.close) };
+      }
+      return out;
+    });
+    setTimeFormat(next);
+  };
+
   const savePersonalData = async () => {
     if (!tempUser.nombre.trim()) {
       showAlert('Error', isAdmin ? 'El nombre del local es obligatorio' : 'El nombre es obligatorio');
       return;
     }
+    const invalidTime = (v) => parseBusinessTime(v) == null;
+    const daysOn = Object.keys(customDays).map(Number).filter((d) => customDays[String(d)]?.enabled);
+    if (isAdmin) {
+      if (scheduleMode === 'personalizado') {
+        if (daysOn.length === 0) {
+          showAlert('Error', 'Activa al menos un día en el horario personalizado.');
+          return;
+        }
+        for (const d of daysOn) {
+          const cd = customDays[String(d)];
+          if (invalidTime(cd?.open) || invalidTime(cd?.close)) {
+            showAlert('Error', 'Hora inválida en el horario. Usa HH:MM (24h) o h:mm AM/PM (12h).');
+            return;
+          }
+        }
+      } else if (scheduleMode === 'interdiario') {
+        if (daysOn.length === 0) {
+          showAlert('Error', 'Activa al menos un día en el horario interdiario.');
+          return;
+        }
+        if (invalidTime(horaApertura) || invalidTime(horaCierre)) {
+          showAlert('Error', 'Hora inválida en el horario. Usa HH:MM (24h) o h:mm AM/PM (12h).');
+          return;
+        }
+      } else if (scheduleMode === 'fin-semana') {
+        if (invalidTime(horaAperturaWe) || invalidTime(horaCierreWe)) {
+          showAlert('Error', 'Hora inválida en el horario. Usa HH:MM (24h) o h:mm AM/PM (12h).');
+          return;
+        }
+      } else if (invalidTime(horaApertura) || invalidTime(horaCierre)) {
+        showAlert('Error', 'Hora inválida en el horario. Usa HH:MM (24h) o h:mm AM/PM (12h).');
+        return;
+      }
+    }
 
     setIsSaving(true);
     try {
       if (isAdmin) {
+        const baseH = normalizeBusinessSchedule(businessInfo.horario);
+        const mainOpen = normalizeBusinessTime(horaApertura, baseH.same?.open || '17:00');
+        const mainClose = normalizeBusinessTime(horaCierre, baseH.same?.close || '02:00');
+        const weOpen = normalizeBusinessTime(horaAperturaWe, baseH.weekend?.open || '11:00');
+        const weClose = normalizeBusinessTime(horaCierreWe, baseH.weekend?.close || '23:00');
+        const customNuevo = {};
+        for (let d = 0; d <= 6; d++) {
+          const cd = customDays[String(d)];
+          if (cd?.enabled) {
+            customNuevo[String(d)] = {
+              open: normalizeBusinessTime(cd.open, mainOpen),
+              close: normalizeBusinessTime(cd.close, mainClose),
+            };
+          }
+        }
+        const finalDays = scheduleMode === 'interdiario' ? daysOn
+          : scheduleMode === 'diario' ? [0, 1, 2, 3, 4, 5, 6]
+          : scheduleMode === 'lun-vie' ? [1, 2, 3, 4, 5]
+          : scheduleMode === 'fin-semana' ? [0, 6]
+          : daysOn;
+        const horarioNuevo = {
+          mode: scheduleMode,
+          format: timeFormat,
+          days: finalDays,
+          same: { open: mainOpen, close: mainClose, days: finalDays },
+          weekdays: { open: mainOpen, close: mainClose },
+          weekend: { open: weOpen, close: weClose },
+          // Al cambiar de modo no se pierden los dias ya configurados.
+          custom: scheduleMode === 'personalizado' ? customNuevo : (baseH.custom || {}),
+        };
         const payload = {
           ...businessInfo,
           name: tempUser.nombre,
@@ -89,7 +216,13 @@ const ConfigPersonalDataScreen = () => {
           location: (tempUser.latitude && tempUser.longitude) ? {
             latitude: tempUser.latitude,
             longitude: tempUser.longitude
-          } : businessInfo.location
+          } : businessInfo.location,
+          // El horario es la unica fuente para abrir. Se limpia el
+          // override inventado; "closed" sigue siendo el cierre manual
+          // de Gestion (emergencia), no un "forzar cerrado" del horario.
+          aperturaManual: false,
+          closed: businessInfo.closed,
+          horario: horarioNuevo
         };
 
         const result = await saveBusinessInfo(payload);
@@ -209,6 +342,130 @@ const ConfigPersonalDataScreen = () => {
             </TouchableOpacity>
           </View>
         </View>
+
+        {isAdmin && (
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Horario del local</Text>
+            <Text style={{ color: colors.text.secondary, fontSize: 12, marginBottom: 8 }}>
+              Elige el tipo de horario. Si el cierre pasa de las 12:00 AM, ese tramo cuenta para el día siguiente.
+            </Text>
+
+            <Text style={styles.label}>Formato de hora</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+              {[
+                { key: '12h', label: (businessInfo?.texts?.hora12 || '12 horas (AM/PM)') },
+                { key: '24h', label: (businessInfo?.texts?.hora24 || '24 horas') },
+              ].map(opt => (
+                <TouchableOpacity
+                  key={opt.key}
+                  onPress={() => changeTimeFormat(opt.key)}
+                  style={{
+                    paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10,
+                    backgroundColor: timeFormat === opt.key ? colors.primary : colors.surface,
+                    borderWidth: 1, borderColor: timeFormat === opt.key ? colors.primary : colors.border,
+                  }}
+                >
+                  <Text style={{ color: timeFormat === opt.key ? '#FFF' : colors.text.primary, fontWeight: '700', fontSize: 12 }} numberOfLines={1}>{opt.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={[styles.label, { marginTop: 14 }]}>Tipo de horario</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+              {[
+                { key: 'diario', label: (businessInfo?.texts?.schedDiario || 'Diario') },
+                { key: 'interdiario', label: (businessInfo?.texts?.schedInterdiario || 'Interdiario') },
+                { key: 'lun-vie', label: (businessInfo?.texts?.schedLunVie || 'Lunes a viernes') },
+                { key: 'fin-semana', label: (businessInfo?.texts?.schedFinSemana || 'Fin de semana') },
+                { key: 'personalizado', label: (businessInfo?.texts?.schedPersonalizado || 'Personalizado') },
+              ].map(opt => (
+                <TouchableOpacity
+                  key={opt.key}
+                  onPress={() => setScheduleMode(opt.key)}
+                  style={{
+                    paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10,
+                    backgroundColor: scheduleMode === opt.key ? colors.primary : colors.surface,
+                    borderWidth: 1, borderColor: scheduleMode === opt.key ? colors.primary : colors.border,
+                  }}
+                >
+                  <Text style={{ color: scheduleMode === opt.key ? '#FFF' : colors.text.primary, fontWeight: '700', fontSize: 12 }} numberOfLines={1}>{opt.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {scheduleMode === 'fin-semana' ? (
+              <>
+                <Text style={styles.label}>Horario de sábado y domingo</Text>
+                <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
+                  <TextInput style={[styles.input, { flex: 1 }]} value={horaAperturaWe}
+                    onChangeText={setHoraAperturaWe}
+                    placeholder={timeFormat === '12h' ? 'h:mm AM/PM' : 'HH:MM'} placeholderTextColor={colors.text.light} />
+                  <TextInput style={[styles.input, { flex: 1 }]} value={horaCierreWe}
+                    onChangeText={setHoraCierreWe}
+                    placeholder={timeFormat === '12h' ? 'h:mm AM/PM' : 'HH:MM'} placeholderTextColor={colors.text.light} />
+                </View>
+              </>
+            ) : scheduleMode === 'personalizado' ? (
+              <View style={{ marginBottom: 10 }}>
+                <Text style={{ color: colors.text.secondary, fontSize: 12, marginBottom: 8 }}>
+                  Activa cada día y ponle su abre/cierra. Si pasa de las 12:00 AM, ese tramo cuenta para el día siguiente.
+                </Text>
+                {['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'].map((dia, idx) => {
+                  const cd = customDays[String(idx)] || { enabled: false, open: '', close: '' };
+                  return (
+                    <View key={dia} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                      <Switch value={!!cd.enabled}
+                        onValueChange={(v) => setCustomDays(prev => ({ ...prev, [String(idx)]: { ...cd, enabled: v } }))}
+                        trackColor={{ false: '#767577', true: colors.primary + '80' }} thumbColor={cd.enabled ? colors.primary : '#f4f3f4'} />
+                      <Text style={{ width: 36, color: colors.text.primary, fontWeight: '700', fontSize: 13 }}>{dia}</Text>
+                      <TextInput style={[styles.input, { flex: 1, opacity: cd.enabled ? 1 : 0.4 }]} value={cd.open}
+                        onChangeText={(t) => setCustomDays(prev => ({ ...prev, [String(idx)]: { ...cd, open: t } }))}
+                        placeholder={timeFormat === '12h' ? 'h:mm AM/PM' : 'HH:MM'} placeholderTextColor={colors.text.light} editable={!!cd.enabled} />
+                      <TextInput style={[styles.input, { flex: 1, opacity: cd.enabled ? 1 : 0.4 }]} value={cd.close}
+                        onChangeText={(t) => setCustomDays(prev => ({ ...prev, [String(idx)]: { ...cd, close: t } }))}
+                        placeholder={timeFormat === '12h' ? 'h:mm AM/PM' : 'HH:MM'} placeholderTextColor={colors.text.light} editable={!!cd.enabled} />
+                    </View>
+                  );
+                })}
+              </View>
+            ) : (
+              <>
+                <Text style={styles.label}>
+                  {scheduleMode === 'lun-vie' ? 'Horario de lunes a viernes'
+                    : scheduleMode === 'interdiario' ? 'Horario de los días que abren'
+                    : 'Horario diario'}
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
+                  <TextInput style={[styles.input, { flex: 1 }]} value={horaApertura}
+                    onChangeText={setHoraApertura}
+                    placeholder={timeFormat === '12h' ? 'h:mm AM/PM' : 'HH:MM'} placeholderTextColor={colors.text.light} />
+                  <TextInput style={[styles.input, { flex: 1 }]} value={horaCierre}
+                    onChangeText={setHoraCierre}
+                    placeholder={timeFormat === '12h' ? 'h:mm AM/PM' : 'HH:MM'} placeholderTextColor={colors.text.light} />
+                </View>
+              </>
+            )}
+
+            {scheduleMode === 'interdiario' && (
+              <View style={{ marginBottom: 10 }}>
+                <Text style={{ color: colors.text.secondary, fontSize: 12, marginBottom: 8 }}>
+                  Activa los días que abre (interdiario).
+                </Text>
+                {['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'].map((dia, idx) => {
+                  const cd = customDays[String(idx)] || { enabled: false, open: '', close: '' };
+                  return (
+                    <View key={dia} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                      <Switch value={!!cd.enabled}
+                        onValueChange={(v) => setCustomDays(prev => ({ ...prev, [String(idx)]: { ...cd, enabled: v } }))}
+                        trackColor={{ false: '#767577', true: colors.primary + '80' }} thumbColor={cd.enabled ? colors.primary : '#f4f3f4'} />
+                      <Text style={{ color: colors.text.primary, fontWeight: '700', fontSize: 13 }}>{dia}</Text>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+        )}
 
         <TouchableOpacity 
           style={[styles.saveBtn, { opacity: isSaving ? 0.7 : 1 }]} 

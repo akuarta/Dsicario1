@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ref, uploadString, getDownloadURL } from 'firebase/storage';
 import { doc, setDoc, collection, getDocs, writeBatch } from 'firebase/firestore';
 import { storage, db } from '../../config/firebaseConfig';
-import { apiCache, fetchWithTimeout, gasPost, fetchWholeData, resolveSheetData, getRobustProp, getProxyImage, productsEqual, getNextId } from '../apiCore';
+import { apiCache, fetchWithTimeout, gasPost, fetchWholeData, fetchSheetRows, resolveSheetData, getRobustProp, getProxyImage, productsEqual, getNextId } from '../apiCore';
 
 /**
  * Map product data to UI model
@@ -30,6 +30,9 @@ export const mapProductData = (item) => {
     masVendido: ['true', 'si', 'sí', '1', 'yes'].includes(String(getRobustProp(item, 'masVendido') || getRobustProp(item, 'Mas_Vendidos') || '').toLowerCase().trim()),
     delaCasa: ['true', 'si', 'sí', '1', 'yes'].includes(String(getRobustProp(item, 'delaCasa') || getRobustProp(item, 'De_La_Casa') || '').toLowerCase().trim()),
     isPreOrder: ['true', 'si', 'sí', '1', 'yes'].includes(String(getRobustProp(item, 'pre_orden?') || getRobustProp(item, 'tipo_orden') || getRobustProp(item, 'isPreOrder') || '').toLowerCase().trim()),
+    // Edicion especial/limitada del dia: bandera de DATOS (columna del
+    // servidor). Encenderla/apagarla es editar el dato, cero recompilar.
+    edicionEspecial: ['true', 'si', 'sí', '1', 'yes'].includes(String(getRobustProp(item, 'Edicion_Especial') || getRobustProp(item, 'edicion_especial') || getRobustProp(item, 'EdicionEspecial') || '').toLowerCase().trim()),
     recomendado: ['true', 'si', 'sí', '1', 'yes'].includes(String(getRobustProp(item, 'recomendado') || getRobustProp(item, 'Recomendado') || '').toLowerCase().trim()),
     isSuggestion: false
   };
@@ -185,10 +188,20 @@ export const fetchBusinessInfo = async () => {
       };
     }
     
-    // Intentar 'Principal' primero, luego 'inicio' (compatibilidad)
-    const info = resolveSheetData(data, 'Principal').length > 0 
-      ? resolveSheetData(data, 'Principal') 
-      : resolveSheetData(data, 'inicio');
+    // 'Principal' no es tabla nucleo de Supabase: el merge de Google
+    // llega despues de la primera lectura. Se pide directo SIEMPRE
+    // (una fila) para que el horario, los textos y los metodos de pago
+    // nunca se muestren con valores viejos o de fabrica; si Google no
+    // responde, se usa la copia del fetch general.
+    let info = [];
+    try {
+      const rows = await fetchSheetRows('Principal');
+      if (Array.isArray(rows) && rows.length > 0) info = rows;
+    } catch (e) {
+      console.warn('[API] Principal directo sin respuesta:', e?.message || e);
+    }
+    if (!info || info.length === 0) info = resolveSheetData(data, 'Principal') || [];
+    if (!info || info.length === 0) info = resolveSheetData(data, 'inicio') || [];
 
     // Nuevas hojas específicas para pagos
     const mP = resolveSheetData(data, 'Metodos_pagos').length > 0 ? resolveSheetData(data, 'Metodos_pagos') : (resolveSheetData(data, 'Metodo_pago') || []);
@@ -204,13 +217,26 @@ export const fetchBusinessInfo = async () => {
 
       return {
         ...b,
+        // R12: textos visibles del negocio desde el servidor (JSON en
+        // TextosNegocio). Las pantallas los leen de aqui; cambiar una
+        // letra es editar este dato, nunca recompilar.
+        texts: (() => {
+          try { return JSON.parse(getRobustProp(b, 'TextosNegocio') || '{}'); }
+          catch (e) { return {}; }
+        })(),
         name:    getRobustProp(b, 'NombreLocal') || 'D´Sicario',
         phone:   getRobustProp(b, 'TelefonoLocal') || '809-000-0000',
         email:   getRobustProp(b, 'EmailLocal') || 'ventas@dsicario.com',
         address: getRobustProp(b, 'DireccionLocal') || 'República Dominicana',
         logo:    getRobustProp(b, 'Logo') || null,
         appLink: getRobustProp(b, 'Link App') || null,
-        closed:  ['true', 'si', 'sí', '1', 'yes', 'true'].includes(String(getRobustProp(b, 'Cerrado?') || getRobustProp(b, 'cerrado?') || '').toLowerCase().trim()) || getRobustProp(b, 'Cerrado?') === true,
+        closed:  (['true', 'si', 'sí', '1', 'yes', 'true'].includes(String(getRobustProp(b, 'Cerrado?') || getRobustProp(b, 'cerrado?') || '').toLowerCase().trim()) || getRobustProp(b, 'Cerrado?') === true),
+        // Horario del local (dato del servidor, JSON en Horario).
+        // Se evalua en cada sync: manda el horario salvo override manual.
+        horario: (() => {
+          try { return JSON.parse(getRobustProp(b, 'Horario') || '{}'); } catch (e) { return {}; }
+        })(),
+        aperturaManual: ['true', 'si', 'sí', '1', 'yes'].includes(String(getRobustProp(b, 'AperturaManual') || '').toLowerCase().trim()) || getRobustProp(b, 'AperturaManual') === true,
         // Nuevos campos de configuración
         currencies: (getRobustProp(b, 'Monedas') || 'DOP, USD, EUR, COP, MXN').split(',').map(s => s.trim()),
         deliveryCostPerKm: parseFloat(getRobustProp(b, 'CostoEnvioBase')) || 50,
@@ -288,12 +314,17 @@ export const saveBusinessInfo = async (info) => {
         'LatitudLocal': info.location?.latitude ? `'${info.location.latitude}` : '',
         'LongitudLocal': info.location?.longitude ? `'${info.location.longitude}` : '',
         'Cerrado?': info.closed ? 'TRUE' : 'FALSE',
+        'Horario': (typeof info.horario === 'string' ? info.horario : JSON.stringify(info.horario || {})),
+        'AperturaManual': info.aperturaManual ? 'TRUE' : 'FALSE',
         'CostoEnvioBase': info.deliveryCostPerKm,
         'CostoEnvioExpress': info.expressPerKm,
         'Monedas': (info.currencies || []).join(', '),
         'MetodosPago': [...new Set((info.paymentMethods || []).map(m => m.toLowerCase().includes('transf') ? 'Transferencia' : m))].join(', '),
         'NotasMetodosPago': JSON.stringify(info.paymentNotes || {}),
         'NotaGeneralPago': info.generalPaymentNote || '',
+        // R12: los textos visibles del negocio viven en esta columna;
+        // sin escribirla aqui, lo editado en la app nunca persiste.
+        'TextosNegocio': JSON.stringify(info.texts || {}),
         'NombreImpuesto': info.taxName || 'ITBIS',
         'PorcentajeImpuesto': String(info.taxRate ?? 18),
         'ImpuestoHabilitado': info.taxEnabled !== false ? 'TRUE' : 'FALSE',
@@ -439,13 +470,66 @@ export const saveTransferRecord = async (transferData) => {
         'fecha': new Date().toISOString(),
         'Pagado?': 'NO',
         'Imag_voucher': transferData.voucherImage || '',
-        'Continuar?': 'NO'
+        'Continuar?': 'NO',
+        // R2: la espera de verificacion se marca EN el registro de la
+        // transferencia; sin verificacion del propietario el pedido
+        // nunca se formaliza (sin codigo PED ni "Pedido Exitoso").
+        'Estado_Verif': 'esperando',
+        'Email_Cliente': transferData.email || '',
+        'ID_Usuario': transferData.userId || '',
+        'ID_Rider': transferData.riderId || '',
       }
     };
     return await gasPost(payload);
   } catch (error) {
     console.error('Error saving transfer record:', error);
     return { success: false, error: error.message };
+  }
+};
+
+/**
+ * R2: el propietario verifica (o rechaza) una transferencia en espera.
+ * El servidor GAS marca Pagado?/Continuar?/Estado_Verif y SOLO entonces
+ * formaliza: acuña el codigo PED, crea el pedido Pendiente visible y
+ * notifica al cliente. Sin esa llamada el pedido jamas se confirma.
+ */
+export const verifyTransfer = async (orderId, approved = true, verifierEmail = '') => {
+  const res = await gasPost({
+    action: 'VERIFY_TRANSFER',
+    orderId,
+    approved: !!approved,
+    verifierEmail: verifierEmail || '',
+  });
+  return res;
+};
+
+/**
+ * Transferencias en espera de verificacion del propietario (R2).
+ * Lee la hoja Transferencias tal cual la dejo saveTransferRecord:
+ * solo las que siguen en Estado_Verif = 'esperando' (o sin resolver).
+ */
+export const fetchPendingTransfers = async () => {
+  try {
+    const { fetchSheetRows } = await import('../apiCore');
+    const rows = await fetchSheetRows('Transferencias');
+    return (rows || []).filter(r => {
+      const ev = String(r.Estado_Verif || r.estado_verif || '').toLowerCase().trim();
+      const pagado = String(r['Pagado?'] || r.pagado || '').toUpperCase();
+      return ev === 'esperando' || (!ev && pagado !== 'SI');
+    }).map(r => ({
+      idTransferencia: String(r.Id_tranf || r.id_tranf || ''),
+      orderId: String(r.ID_Pedido || r.id_pedido || r.ID_Pedido || ''),
+      banco: String(r.Banco || r.banco || ''),
+      cuenta: String(r.No_Cuenta || r.no_cuenta || ''),
+      titular: String(r.Titular || r.titular || ''),
+      total: parseFloat(r.Total || r.total) || 0,
+      voucher: String(r.Imag_voucher || r.imag_voucher || ''),
+      fecha: String(r.fecha || r.Fecha || ''),
+      emailCliente: String(r.Email_Cliente || r.email_cliente || r.Email || r.email || ''),
+    }));
+  } catch (e) {
+    console.warn('[API] fetchPendingTransfers fallo:', e?.message || e);
+    return [];
   }
 };
 
@@ -514,6 +598,7 @@ export const updateProduct = async (productData) => {
           'recomendado': productData.recomendado || productData.isSuggestion || false,
           'pre_orden?': productData.isPreOrder || false,
           'tipo_orden': productData.isPreOrder || false,
+          'Edicion_Especial': productData.edicionEspecial || false,
           'masVendido': productData.masVendido || false,
           'delaCasa': productData.delaCasa || false,
         }

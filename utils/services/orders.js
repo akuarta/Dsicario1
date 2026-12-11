@@ -81,6 +81,9 @@ export const mapOrderData = (order, itemsMap = {}) => {
     items: normalizedItems,
     riderId: riderIdFromOrder,
     id_repartidor: riderIdFromOrder,
+    // R8: el trato expone su ID propio (TRT-...) y el formal ligado.
+    ID_Trato: getRobustProp(order, 'ID_Trato') || getRobustProp(order, 'id_trato') || '',
+    ID_Pedido_Formal: getRobustProp(order, 'ID_Pedido_Formal') || getRobustProp(order, 'id_pedido_formal') || '',
     // Compatibilidad legacy
     ID_Pedido: orderId,
     Cliente: getRobustProp(order, 'Cliente') || getRobustProp(order, 'NombreUser') || 'Desconocido',
@@ -354,10 +357,12 @@ export const processInventoryDeduction = async (orderId) => {
 /**
  * Responder a una propuesta de despacho (Aceptar/Rechazar)
  */
-// Archiva una negociación cerrada en Tratos (con su propio ID) antes
-// de sacarla de Pedidos: rechazadas, canceladas, vencidas o aceptadas
-// (estas ultimas ligadas al pedido formal ya creado).
+// R8 (propietario): Pedido = factura/orden interna de cocina (solo
+// tras confirmarse, con codigo formal). Trato = negociacion previa
+// con su PROPIO ID (TRT-...): guarda activos y cancelados. Un trato
+// RECHAZADO no se guarda jamas: ni archivo ni fila.
 export const archiveTrato = async (orderId, finalEstado, formalId = '') => {
+  if (String(finalEstado || '').toLowerCase() === 'rechazado') return;
   try {
     const rows = await fetchSheetRows('Pedidos');
     const cleanId = String(orderId).split('.')[0].trim();
@@ -366,8 +371,8 @@ export const archiveTrato = async (orderId, finalEstado, formalId = '') => {
     await gasPost({
       action: 'UPSERT',
       sheet: 'Tratos',
-      idField: 'ID_Pedido',
-      data: { ...row, ID_Trato: String(orderId), Estado: finalEstado, ID_Pedido_Formal: formalId || '' },
+      idField: 'ID_Trato',
+      data: { ...row, ID_Trato: `TRT-${cleanId.replace(/^ORD-/i, '')}`, Estado: finalEstado, ID_Pedido_Formal: formalId || '' },
     });
   } catch (e) {
     console.warn('[Trato] archivo fallo:', e?.message || e);
@@ -414,9 +419,9 @@ export const respondToOffer = async (orderId, riderId, accept = true) => {
     Delivery: accept ? riderId : '', // Aseguramos que se guarde en la columna Delivery también
   });
 
-  // Trato rechazado: se archiva en Tratos (con su propio ID) y sale de Pedidos.
+  // R8: el rechazo NO se guarda (sin fila en Tratos); la propuesta
+  // simplemente sale de Pedidos.
   if (!accept && res?.success) {
-    await archiveTrato(orderId, 'rechazado');
     await deleteOrder(orderId).catch(() => {});
   }
 
@@ -501,7 +506,10 @@ const processKitchenOrders = (rawOrders, rawItems) => {
 export const fetchKitchenOrders = async () => {
   try {
     const now = Date.now();
-    if (apiCache.kitchenOrders.data.length > 0 && (now - apiCache.kitchenOrders.timestamp) < API_TTL_MS) {
+    // Orden acordado: servidor vivo primero; la cache de cocina solo
+    // es respaldo si la red falla (el catch de abajo). Antes servia
+    // hasta 45s de datos viejos sin tocar el servidor.
+    if (CONFIG.DATA_SOURCE !== 'supabase' && apiCache.kitchenOrders.data.length > 0 && (now - apiCache.kitchenOrders.timestamp) < API_TTL_MS) {
       return apiCache.kitchenOrders.data
         .filter(order => {
           if (!order.id && !order.ID_Pedido) return false;
@@ -763,6 +771,13 @@ export const fetchRiderOrders = async (riderId, forceRefresh = false) => {
           id: orderId,
           riderId: getRobustProp(d, 'ID_Rider') || getRobustProp(d, 'ID_Repartidor') || '',
           cliente: getRobustProp(d, 'Cliente') || 'Desconocido',
+          // R11: el vuelto viaja en el pedido para quien entrega.
+          Pagado: parseFloat(getRobustProp(d, 'Pagado')) || 0,
+          pagado: parseFloat(getRobustProp(d, 'Pagado')) || 0,
+          Devuelta: parseFloat(getRobustProp(d, 'Devuelta')) || 0,
+          devuelta: parseFloat(getRobustProp(d, 'Devuelta')) || 0,
+          metodo: getRobustProp(d, 'Metodo') || getRobustProp(d, 'metodo') || '',
+          TipoPago: getRobustProp(d, 'Metodo') || getRobustProp(d, 'metodo') || '',
           total: parseFloat(getRobustProp(d, 'Total')) || 0,
           whatsapp: getRobustProp(d, 'whatsapp') || getRobustProp(d, 'Telefono') || '',
           direccion: getRobustProp(d, 'direccion') || getRobustProp(d, 'Direccion') || getRobustProp(d, 'Dirección') || getRobustProp(d, 'Ubicacion') || getRobustProp(d, 'Ubicación') || '',

@@ -372,6 +372,14 @@ export const CartProvider = ({ children }) => {
 
       if (savedBusiness) setBusinessInfo(JSON.parse(savedBusiness));
       if (savedStaffMode) setActiveStaffModeState(savedStaffMode || null);
+      // R5: el modo de empleado guardado en el aparato NO se hereda a
+      // otra cuenta. Si el rol confirmado no es staff, se limpia.
+      const rolStaff = ['admin', 'owner', 'administrador', 'cocina', 'cosina', 'mesero', 'delivery', 'repartidor']
+        .includes(String(role || '').trim().toLowerCase());
+      if (!rolStaff) {
+        setActiveStaffModeState(null);
+        AsyncStorage.setItem('@dsicario_staff_mode', '').catch(() => {});
+      }
       if (savedRates) { try { setExchangeRates(JSON.parse(savedRates)); } catch (e) {} }
       if (savedPaymentType) _setPaymentType(savedPaymentType);
       setIsLoaded(true);
