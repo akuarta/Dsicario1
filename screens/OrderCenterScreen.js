@@ -1,5 +1,5 @@
 import { showAlert } from '../utils/showAlert';
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -28,6 +28,7 @@ import { updateOrderStatus, deleteOrder } from '../utils/api';
 import { generatePDFBase64 } from '../utils/pdfGenerator';
 import { useFocusEffect } from '@react-navigation/native';
 import { isMineOrder, markOrdersSeen } from '../utils/ordersBadge';
+import { useTutorial } from '../contexts/TutorialContext';
 
 
 const OrderCenterScreen = ({ navigation }) => {
@@ -41,6 +42,13 @@ const OrderCenterScreen = ({ navigation }) => {
   const txt = (businessInfo?.texts || {});
   const { role, userId, email: userEmail, isClientMode } = useUser();
   const { user: authUser } = useAuth();
+  const { registerTarget: registerTourTarget, unregisterTarget: unregisterTourTarget } = useTutorial();
+  const tourOrdersRef = useRef(null);
+
+  useEffect(() => {
+    registerTourTarget('pedidos-lista', tourOrdersRef);
+    return () => unregisterTourTarget('pedidos-lista');
+  }, [registerTourTarget, unregisterTourTarget]);
   
   // R5/propietario: el rol se compara sin importar mayusculas ni
   // espacios ('Owner'/'owner'/'OWNER' es el mismo dueno). Antes la
@@ -473,7 +481,7 @@ const OrderCenterScreen = ({ navigation }) => {
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['left', 'right', 'bottom']}>
+    <SafeAreaView ref={tourOrdersRef} style={[styles.container, { backgroundColor: colors.background }]} edges={['left', 'right', 'bottom']}>
       <View style={[styles.header, { backgroundColor: colors.primary }]}>
         <TouchableOpacity 
           onPress={() => navigation.canGoBack() ? navigation.goBack() : navigation.navigate('InicioTab')} 

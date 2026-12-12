@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { View, Platform, KeyboardAvoidingView, ActivityIndicator } from 'react-native';
 import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
+import { navigationRef } from '../utils/navigationRef';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createStackNavigator } from '@react-navigation/stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -406,7 +407,7 @@ const AppNavigator = () => {
           <ActivityIndicator size="large" />
         </View>
       ) : (
-        <NavigationContainer theme={darkMode ? DarkTheme : DefaultTheme} linking={linking} initialState={isAuthenticated ? navState : undefined} onStateChange={onNavStateChange}>
+        <NavigationContainer ref={navigationRef} theme={darkMode ? DarkTheme : DefaultTheme} linking={linking} initialState={isAuthenticated ? navState : undefined} onStateChange={onNavStateChange}>
         <Stack.Navigator screenOptions={{ headerShown: false }}>
           {isAuthenticated ? (
             <Stack.Screen name="Main" component={DrawerNavigator} />

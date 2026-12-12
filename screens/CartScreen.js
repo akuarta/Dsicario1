@@ -1,4 +1,4 @@
-import React, { useMemo, useCallback, useState, useEffect } from 'react';
+import React, { useMemo, useCallback, useState, useEffect, useRef } from 'react';
 import { 
   View, 
   Text, 
@@ -13,6 +13,7 @@ import { FontAwesome5 } from '@expo/vector-icons';
 import { useCart } from '../contexts/AppContext';
 import { formatPrice } from '../utils/api';
 import { useUser } from '../contexts/UserContext';
+import { useTutorial } from '../contexts/TutorialContext';
 import { useGlobalStyles } from '../styles/globalStyles';
 import { useThemeMode } from '../contexts/ThemeContext';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
@@ -38,6 +39,13 @@ const CartScreen = ({ navigation }) => {
     paymentType,
     setPaymentType 
   } = useCart();
+  const { registerTarget: registerTourTarget, unregisterTarget: unregisterTourTarget } = useTutorial();
+  const tourCheckoutRef = useRef(null);
+
+  useEffect(() => {
+    registerTourTarget('carrito-checkout', tourCheckoutRef);
+    return () => unregisterTourTarget('carrito-checkout');
+  }, [registerTourTarget, unregisterTourTarget]);
 
   const [activeNoteId, setActiveNoteId] = useState(null);
   const NOTES_KEY = `@dsicario_product_notes_${email || 'guest'}`;
@@ -458,7 +466,7 @@ const CartScreen = ({ navigation }) => {
                 <Text style={styles.totalLabel}>Total:</Text>
                 <Text style={styles.totalAmount}>{formatPrice(totalCost)}</Text>
               </View>
-              <TouchableOpacity style={styles.checkoutButton} onPress={handleCheckout} activeOpacity={0.8}>
+              <TouchableOpacity ref={tourCheckoutRef} style={styles.checkoutButton} onPress={handleCheckout} activeOpacity={0.8}>
                 <FontAwesome5 name="arrow-right" size={18} color="#FFF" />
                 <Text style={styles.checkoutButtonText}>Continuar</Text>
               </TouchableOpacity>

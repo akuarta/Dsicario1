@@ -31,6 +31,9 @@ const defaultValue = {
   skipFromIndex: 0,
   registerTarget: noop,
   unregisterTarget: noop,
+  registerAction: noop,
+  unregisterAction: noop,
+  runAction: () => false,
   startTour: noop,
   stopTour: noop,
   completeTour: noop,
@@ -43,6 +46,7 @@ const TutorialContext = createContext(defaultValue);
 
 export const TutorialProvider = ({ children }) => {
   const targets = useRef(new Map());
+  const actions = useRef(new Map());
   const [active, setActive] = useState(false);
   const [steps, setSteps] = useState([]);
   const [index, setIndex] = useState(0);
@@ -56,6 +60,30 @@ export const TutorialProvider = ({ children }) => {
   const unregisterTarget = useCallback((id) => {
     if (!id) return;
     targets.current.delete(id);
+  }, []);
+
+  // Acciones de pantalla para pasos del tour (abrir/cerrar el drawer,
+  // etc.). Las registra la pantalla duena de la accion; el overlay solo
+  // las invoca por id, sin conocer navegadores concretos.
+  const registerAction = useCallback((id, fn) => {
+    if (!id || typeof fn !== 'function') return;
+    actions.current.set(id, fn);
+  }, []);
+
+  const unregisterAction = useCallback((id) => {
+    if (!id) return;
+    actions.current.delete(id);
+  }, []);
+
+  const runAction = useCallback((id) => {
+    const fn = actions.current.get(id);
+    if (!fn) return false;
+    try {
+      fn();
+      return true;
+    } catch {
+      return false;
+    }
   }, []);
 
   const measureTarget = useCallback((id) => new Promise((resolve) => {
@@ -157,6 +185,9 @@ export const TutorialProvider = ({ children }) => {
     skipFromIndex,
     registerTarget,
     unregisterTarget,
+    registerAction,
+    unregisterAction,
+    runAction,
     startTour,
     stopTour,
     completeTour,
@@ -165,7 +196,8 @@ export const TutorialProvider = ({ children }) => {
     measureTarget,
   }), [
     active, steps, index, skipFromIndex,
-    registerTarget, unregisterTarget, startTour, stopTour,
+    registerTarget, unregisterTarget, registerAction, unregisterAction, runAction,
+    startTour, stopTour,
     completeTour, next, prev, measureTarget,
   ]);
 

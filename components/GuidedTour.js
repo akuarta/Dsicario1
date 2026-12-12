@@ -13,6 +13,7 @@ import Svg, { Defs, Mask, Rect } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTutorial } from '../contexts/TutorialContext';
 import { useCart } from '../contexts/AppContext';
+import { navigateRoot } from '../utils/navigationRef';
 import { useThemeMode } from '../contexts/ThemeContext';
 import { getThemeColors, shadows } from '../theme/theme';
 
@@ -27,9 +28,11 @@ const AnimatedRect = Animated.createAnimatedComponent(Rect);
 const GuidedTour = () => {
   const {
     active, steps, index, skipFromIndex,
-    next, prev, stopTour, completeTour, measureTarget,
+    next, prev, stopTour, completeTour, measureTarget, runAction,
   } = useTutorial();
-  const { businessInfo } = useCart() || {};
+  const {
+    businessInfo, cart = [], addToCart, removeFromCart, updateCartItemQuantity,
+  } = useCart() || {};
   const { darkMode } = useThemeMode();
   const colors = getThemeColors(darkMode);
   const insets = useSafeAreaInsets();
@@ -37,6 +40,44 @@ const GuidedTour = () => {
   const [rect, setRect] = useState(null);
   const [tooltipH, setTooltipH] = useState(0);
   const pulse = useRef(new Animated.Value(0)).current;
+
+  // Pedido de demostracion LOCAL: un producto de ejemplo agregado solo en
+  // el telefono para ensenar el carrito. Nunca viaja al servidor y se
+  // quita al terminar/saltar el tour (el overlay bloquea toques, asi que
+  // la cantidad no puede cambiar mientras dura el tour).
+  const demoRef = useRef(null);
+  const cartRef = useRef(cart);
+  cartRef.current = cart || [];
+  const cartFnsRef = useRef({});
+  cartFnsRef.current = { addToCart, removeFromCart, updateCartItemQuantity };
+
+  const cleanupDemo = () => {
+    const demo = demoRef.current;
+    if (!demo) return;
+    demoRef.current = null;
+    const fns = cartFnsRef.current || {};
+    const item = (cartRef.current || []).find((i) => i.cartItemId === demo.cartItemId);
+    if (!item) return;
+    if (demo.beforeQty > 0) fns.updateCartItemQuantity?.(demo.cartItemId, demo.beforeQty);
+    else fns.removeFromCart?.(demo.cartItemId);
+  };
+
+  const addDemo = (product) => {
+    if (!product || demoRef.current) return;
+    const prodId = product.id || product.ID_Producto || product.id_producto;
+    if (!prodId) return;
+    const cartItemId = `${prodId}_norm_`;
+    const existing = (cartRef.current || []).find((i) => i.cartItemId === cartItemId);
+    demoRef.current = { cartItemId, beforeQty: existing?.quantity || 0 };
+    cartFnsRef.current.addToCart?.({ ...product, quantity: 1, orderNote: '' });
+  };
+
+  useEffect(() => {
+    if (active) return;
+    cleanupDemo();
+    try { runAction('close-drawer'); } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
 
   const step = active ? steps[index] : null;
   const total = steps.length;
@@ -51,6 +92,17 @@ const GuidedTour = () => {
     let alive = true;
     let timer = null;
     setRect(null);
+
+    // Paso multitapantalla: navegar/actuar primero, medir despues.
+    if (step.route) {
+      try { navigateRoot(step.route.name, step.route.params); } catch {}
+    }
+    if (step.action) {
+      try { runAction(step.action); } catch {}
+    }
+    if (step.demoProduct) {
+      try { addDemo(step.demoProduct); } catch {}
+    }
 
     const failStep = () => {
       // Objetivo desaparecido (estado vacio, otra pestana, permisos):
@@ -76,13 +128,14 @@ const GuidedTour = () => {
       failStep();
     };
 
-    timer = setTimeout(() => tryMeasure(0), 220);
+    const initialDelay = step.delay || (step.route || step.action ? 650 : 220);
+    timer = setTimeout(() => tryMeasure(0), initialDelay);
 
     return () => {
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, [active, step, index, steps.length, measureTarget, next, stopTour]);
+  }, [active, step, index, steps.length, measureTarget, next, stopTour, runAction]);
 
   useEffect(() => {
     if (!active || !rect) return;
@@ -116,6 +169,24 @@ const GuidedTour = () => {
       h: Math.min(rect.height + pad * 2, height - y - 6),
     };
   }, [rect, width, height]);
+
+  const goHome = () => {
+    try {
+      navigateRoot('Main', { screen: 'MainTabs', params: { screen: 'InicioTab' } });
+    } catch {}
+  };
+  const handleSkip = () => {
+    cleanupDemo();
+    try { runAction('close-drawer'); } catch {}
+    goHome();
+    stopTour();
+  };
+  const handleDone = () => {
+    cleanupDemo();
+    try { runAction('close-drawer'); } catch {}
+    goHome();
+    completeTour();
+  };
 
   if (!active || !step) return null;
 
@@ -234,7 +305,7 @@ const GuidedTour = () => {
             {index + 1} / {total}
           </Text>
           {canSkip ? (
-            <TouchableOpacity onPress={stopTour} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <TouchableOpacity onPress={handleSkip} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <Text style={[styles.skip, { color: colors.text.secondary }]}>
                 {txt.tourSkip || 'Saltar'}
               </Text>
@@ -275,7 +346,7 @@ const GuidedTour = () => {
             </TouchableOpacity>
           ) : <View />}
           <TouchableOpacity
-            onPress={isLast ? completeTour : next}
+            onPress={isLast ? handleDone : next}
             style={[styles.nextBtn, { backgroundColor: colors.primary }]}
             accessibilityRole="button"
           >

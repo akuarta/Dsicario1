@@ -1,6 +1,6 @@
 import { showAlert } from '../utils/showAlert';
-import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Image } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Image, Switch, ActivityIndicator } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
@@ -9,18 +9,36 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useUser } from '../contexts/UserContext';
 import { useCart } from '../contexts/AppContext';
+import { useTutorial } from '../contexts/TutorialContext';
 import { useThemeMode } from '../contexts/ThemeContext';
 import { CONFIG } from '../constants/Config';
+import { saveBusinessInfo } from '../utils/api';
+import { evalBusinessOpen } from '../utils/apiCore';
 
 const ProfileDrawerContent = (props) => {
   const { darkMode } = useThemeMode();
   const { colors } = useTheme();
   const { signOut } = useAuth();
   const { username, email, role, isClientMode, setIsClientMode, userId, userTypeId, firebaseUid } = useUser();
-  const { clearCart, getTotalItems, activeStaffMode, setActiveStaffMode } = useCart();
+  const { clearCart, getTotalItems, activeStaffMode, setActiveStaffMode, businessInfo, updateBusinessInfo } = useCart();
   const totalItems = getTotalItems();
   const insets = useSafeAreaInsets();
   const topBleed = Platform.OS === 'web' ? 0 : (insets.top || 0);
+  const { registerTarget, unregisterTarget } = useTutorial();
+  const tourProfileRef = useRef(null);
+  const tourMenuRef = useRef(null);
+  const tourOpenRef = useRef(null);
+
+  useEffect(() => {
+    registerTarget('drawer-perfil', tourProfileRef);
+    registerTarget('drawer-menu', tourMenuRef);
+    registerTarget('drawer-abierto', tourOpenRef);
+    return () => {
+      unregisterTarget('drawer-perfil');
+      unregisterTarget('drawer-menu');
+      unregisterTarget('drawer-abierto');
+    };
+  }, [registerTarget, unregisterTarget]);
   
   const roleLow = role ? role.toLowerCase() : '';
   const isAdmin = roleLow.includes('admin') || roleLow === 'owner';
@@ -31,6 +49,43 @@ const ProfileDrawerContent = (props) => {
   const isOwner = email?.toLowerCase()?.trim() === CONFIG.OWNER_EMAIL?.toLowerCase()?.trim();
   // Temporalmente habilitamos el switch para más gente si algo falla
   const isStaff = isCocina || isDelivery || isMesero || isAdmin || isOwner;
+
+  // Abierto/cerrado del local (debajo del ID): MISMO mecanismo que el
+  // switch de Gestion. Encender NO fuerza apertura: manda el horario
+  // configurado en el servidor; apagar guarda el cierre manual de
+  // emergencia. Solo personal fuera del modo cliente puede operarlo;
+  // el cliente solo ve el estado calculado.
+  const [isSavingOpen, setIsSavingOpen] = useState(false);
+  const isOpenNow = evalBusinessOpen(businessInfo);
+  const canToggleOpen = isStaff && !isClientMode && !isSavingOpen;
+
+  const handleToggleOpen = async (newValue) => {
+    if (!canToggleOpen) return;
+    setIsSavingOpen(true);
+    try {
+      const updatedInfo = { ...businessInfo, closed: !newValue, aperturaManual: false };
+      const res = await saveBusinessInfo(updatedInfo);
+      if (res && res.success) {
+        updateBusinessInfo?.(updatedInfo);
+        const openNow = evalBusinessOpen(updatedInfo);
+        showAlert(
+          openNow ? '☀️ Negocio Abierto' : '🌙 Modo Pre-orden',
+          openNow
+            ? 'El local está abierto y operando normalmente.'
+            : (!newValue
+              ? 'El local ahora está cerrado. Inicio y Explorar quedan bloqueados a solo pre-orden.'
+              : 'El horario del local lo mantiene cerrado en este momento.')
+        );
+      } else {
+        throw new Error(res?.message || 'Error en servidor');
+      }
+    } catch (e) {
+      console.warn('[DRAWER] toggle abierto/cerrado:', e?.message || e);
+      showAlert('Error', 'No se pudo actualizar el estado en la nube.');
+    } finally {
+      setIsSavingOpen(false);
+    }
+  };
 
   const handleClearCart = () => {
     if (totalItems === 0) {
@@ -260,6 +315,7 @@ const ProfileDrawerContent = (props) => {
       <ScrollView showsVerticalScrollIndicator={false}>
         {/* ── Header con gradiente DSicario brand ── */}
         <LinearGradient
+          ref={tourProfileRef}
           colors={['#1A0005', '#A80015', '#8B000F']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
@@ -282,6 +338,43 @@ const ProfileDrawerContent = (props) => {
                 ID: {userTypeId}
               </Text>
             ) : null}
+          </View>
+
+          {/* Abierto/Cerrado del local: estado calculado por horario del
+              servidor; el switch solo opera el cierre manual (staff). */}
+          <View
+            ref={tourOpenRef}
+            collapsable={false}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              width: '100%',
+              marginTop: 14,
+              paddingHorizontal: 14,
+              paddingVertical: 8,
+              borderRadius: 14,
+              backgroundColor: 'rgba(255,255,255,0.12)',
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1 }}>
+              <FontAwesome5 name="store" size={15} color="#FFF" style={{ marginRight: 8 }} />
+              <Text style={{ color: '#FFF', fontWeight: '800', fontSize: 13, flexShrink: 1 }}>
+                {isOpenNow
+                  ? (businessInfo?.texts?.estadoAbierto || 'Estado: ABIERTO')
+                  : (businessInfo?.texts?.estadoCerrado || 'Estado: CERRADO')}
+              </Text>
+              {isSavingOpen ? (
+                <ActivityIndicator size="small" color="#FFF" style={{ marginLeft: 8 }} />
+              ) : null}
+            </View>
+            <Switch
+              value={isOpenNow}
+              onValueChange={handleToggleOpen}
+              disabled={!canToggleOpen}
+              trackColor={{ false: 'rgba(255,255,255,0.25)', true: '#22C55E' }}
+              thumbColor="#FFF"
+            />
           </View>
         </LinearGradient>
 
@@ -311,6 +404,7 @@ const ProfileDrawerContent = (props) => {
             return (
               <React.Fragment key={item.id}>
                 <TouchableOpacity
+                  ref={item.id === 2 ? tourMenuRef : undefined}
                   style={styles.menuItem}
                   onPress={item.onPress}
                   activeOpacity={0.7}

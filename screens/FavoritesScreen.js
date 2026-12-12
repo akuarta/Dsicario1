@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { 
   View, 
   Text, 
@@ -12,6 +12,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { FontAwesome5 } from '@expo/vector-icons';
 import ProductItem from '../components/ProductItem';
 import { useFavorites } from '../contexts/FavoritesContext';
+import { useTutorial } from '../contexts/TutorialContext';
 import { useGlobalStyles } from '../styles/globalStyles';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
 import { useThemeMode } from '../contexts/ThemeContext';
@@ -24,6 +25,13 @@ const FavoritesScreen = ({ navigation }) => {
   const insets = useSafeAreaInsets();
   const topBleed = Platform.OS === 'web' ? 0 : (insets.top || 0);
   const { favorites, removeFromFavorites, clearFavorites } = useFavorites();
+  const { registerTarget: registerTourTarget, unregisterTarget: unregisterTourTarget } = useTutorial();
+  const tourFavoritesRef = useRef(null);
+
+  useEffect(() => {
+    registerTourTarget('favoritos-lista', tourFavoritesRef);
+    return () => unregisterTourTarget('favoritos-lista');
+  }, [registerTourTarget, unregisterTourTarget]);
 
   const handleProductPress = useCallback((product) => {
     navigation.navigate('ProductDetail', { product });
@@ -126,7 +134,7 @@ const FavoritesScreen = ({ navigation }) => {
 
   if (favorites.length > 0) {
     return (
-      <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
+      <SafeAreaView ref={tourFavoritesRef} style={styles.container} edges={['left', 'right', 'bottom']}>
         <View style={styles.header}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <TouchableOpacity onPress={() => navigation.goBack()} style={{ paddingRight: 10, paddingVertical: 5 }}>
@@ -158,7 +166,7 @@ const FavoritesScreen = ({ navigation }) => {
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
+    <SafeAreaView ref={tourFavoritesRef} style={styles.container} edges={['left', 'right', 'bottom']}>
       {renderEmptyFavorites()}
     </SafeAreaView>
   );

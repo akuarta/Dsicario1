@@ -97,11 +97,12 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
 
   // 2. Local State Hooks (Hoisted to top to avoid ReferenceErrors)
   const [searchTerm, setSearchTerm] = useState('');
-  const { registerTarget, unregisterTarget, startTour } = useTutorial();
+  const { registerTarget, unregisterTarget, registerAction, unregisterAction, startTour } = useTutorial();
   const tourLogoRef = useRef(null);
   const tourSearchRef = useRef(null);
   const tourFilterRef = useRef(null);
   const tourProductRef = useRef(null);
+  const tourExploreRef = useRef(null);
   const tourStartedRef = useRef(false);
   const [selectedFilter, setSelectedFilter] = useState('all');
   const [showFilters, setShowFilters] = useState(false);
@@ -246,8 +247,8 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPreOrderMode, isBusinessClosedNow]);
 
-  // Anclas reales del tour (solo en Inicio): logo, buscador, filtro y
-  // primer producto. El overlay mide estos refs en vivo, no coordenadas fijas.
+  // Anclas reales del tour en Inicio: logo, buscador, filtro y primer
+  // producto. El overlay mide estos refs en vivo, no coordenadas fijas.
   useEffect(() => {
     if (!isInicio) return undefined;
     registerTarget('inicio-logo', tourLogoRef);
@@ -262,10 +263,32 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
     };
   }, [isInicio, registerTarget, unregisterTarget]);
 
-  // Tour spotlight del cliente.
+  // Ancla del tour en Explorar (misma pantalla, otra pestana).
+  useEffect(() => {
+    if (!isExplorar) return undefined;
+    registerTarget('explorar-buscar', tourExploreRef);
+    return () => unregisterTarget('explorar-buscar');
+  }, [isExplorar, registerTarget, unregisterTarget]);
+
+  // Acciones del drawer para el tour (abrir/cerrar desde Inicio).
+  useEffect(() => {
+    if (!isInicio) return undefined;
+    registerAction('open-drawer', () => navigation.openDrawer?.());
+    registerAction('close-drawer', () => navigation.closeDrawer?.());
+    return () => {
+      unregisterAction('open-drawer');
+      unregisterAction('close-drawer');
+    };
+  }, [isInicio, navigation, registerAction, unregisterAction]);
+
+  // Tour spotlight multitapantalla del cliente (todas las pantallas
+  // disponibles para cliente, incluido el drawer).
   // Condiciones del propietario:
-  //  1) cliente nuevo -> ve minimo los primeros 4 pasos (sin saltar antes);
-  //  2) reinstalo con sesion restaurada -> se muestra, pero puede saltar;
+  //  1) cliente nuevo -> el tour recorre Inicio, Explorar, ficha,
+  //     Checkout de ejemplo, drawer, historial, favoritos y pedidos;
+  //  2) boton Saltar: en la primera vez en este tour aparece recien
+  //     despues de Inicio + Checkout de ejemplo; si el cliente vuelve
+  //     al tour en otra sesion, Saltar sale inmediatamente (skipFromIndex);
   //  3) cliente que actualiza a esta version -> se repite hasta 4 sesiones.
   // Se marca visto solo al completar el recorrido; "Saltar" no lo marca.
   useEffect(() => {
@@ -290,6 +313,14 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
 
         tourStartedRef.current = true;
         const txt = businessInfo?.texts || {};
+        const demoProduct = (Array.isArray(products) ? products.find((p) => !p.agotado) : null) || products[0];
+        const toTabs = (screen, innerParams) => ({
+          name: 'Main',
+          params: {
+            screen: 'MainTabs',
+            params: innerParams ? { screen, params: innerParams } : { screen },
+          },
+        });
         startTour([
           {
             target: 'inicio-logo',
@@ -309,19 +340,86 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
           {
             target: 'inicio-producto',
             title: txt.tourProductTitle || 'Toca un producto',
-            body: txt.tourProductBody || 'Cada producto tiene su ficha con fotos, precio y opciones. Al terminar el tour puedes tocarlo para agregarlo al carrito.',
+            body: txt.tourProductBody || 'Cada producto tiene su ficha con fotos, precio y opciones. Siguiente parada: Explorar y la ficha del producto.',
           },
           {
-            target: 'inicio-carrito',
-            title: txt.tourCartTitle || 'Tu carrito',
-            body: txt.tourCartBody || 'Cuando agregues algo, este boton aparece con la cantidad. Tocalo para revisar y confirmar tu pedido.',
+            target: 'explorar-buscar',
+            route: toTabs('ExplorarTab'),
+            delay: 700,
+            title: txt.tourExploreTitle || 'Explora el catalogo',
+            body: txt.tourExploreBody || 'Aqui estan todos los productos por categoria. Usa el buscador o toca un producto para ver su ficha.',
+          },
+          {
+            target: 'detalle-agregar',
+            route: toTabs('ExplorarTab', { screen: 'ProductDetail', params: { product: demoProduct } }),
+            delay: 850,
+            title: txt.tourDetailTitle || 'La ficha del producto',
+            body: txt.tourDetailBody || 'Esto es lo que ves en cada producto: foto, precio y el boton para agregarlo al carrito.',
+          },
+          {
+            target: 'carrito-checkout',
+            route: toTabs('CarritoTab'),
+            demoProduct,
+            delay: 850,
+            title: txt.tourDemoCartTitle || 'Tu carrito (ejemplo)',
+            body: txt.tourDemoCartBody || 'Agregamos un producto de ejemplo solo en tu telefono: no se envia a cocina ni al servidor y se quita solo al terminar el tour. Desde aqui continuaras a pagar cuando sea un pedido real.',
+          },
+          {
+            target: 'drawer-perfil',
+            route: toTabs('InicioTab'),
+            action: 'open-drawer',
+            delay: 850,
+            title: txt.tourDrawerTitle || 'Tu menu (drawer)',
+            body: txt.tourDrawerBody || 'Este es el menu lateral: tu perfil y los accesos rapidos de tu cuenta.',
+          },
+          {
+            target: 'drawer-abierto',
+            action: 'open-drawer',
+            delay: 450,
+            title: txt.tourOpenTitle || 'Abierto o cerrado del local',
+            body: txt.tourOpenBody || 'Este switch, debajo de tu ID, muestra si el local esta abierto segun el horario del servidor. Solo el personal, fuera del modo cliente, puede cambiar el cierre manual; el horario manda.',
+          },
+          {
+            target: 'drawer-menu',
+            action: 'open-drawer',
+            delay: 450,
+            title: txt.tourMenuTitle || 'Historial, favoritos y mas',
+            body: txt.tourMenuBody || 'Desde el menu llegas a tu carrito, historial de compras, favoritos y configuracion.',
+          },
+          {
+            target: 'historial-lista',
+            route: toTabs('Historial'),
+            action: 'close-drawer',
+            delay: 850,
+            title: txt.tourHistoryTitle || 'Historial de compras',
+            body: txt.tourHistoryBody || 'Aqui quedan tus pedidos anteriores y su estado, para volver a verlos cuando quieras.',
+          },
+          {
+            target: 'favoritos-lista',
+            route: toTabs('Favoritos'),
+            delay: 750,
+            title: txt.tourFavoritesTitle || 'Favoritos',
+            body: txt.tourFavoritesBody || 'Los productos que marcas con el corazon quedan guardados aqui para encontrarlos rapido.',
+          },
+          {
+            target: 'pedidos-lista',
+            route: toTabs('PedidosTab'),
+            delay: 750,
+            title: txt.tourOrdersTitle || 'Mis pedidos',
+            body: txt.tourOrdersBody || 'Aqui sigue el estado de tus pedidos activos: en preparacion, en camino y entregados.',
           },
           {
             target: 'inicio-tabs',
+            route: toTabs('InicioTab'),
+            delay: 750,
             title: txt.tourTabsTitle || 'Navega la app',
-            body: txt.tourTabsBody || 'Abajo tienes Inicio, Explorar, Pedidos y tu cuenta. Con esto terminas el recorrido y ya conoces lo basico para moverte y pedir.',
+            body: txt.tourTabsBody || 'Ya conoces Inicio, Explorar, la ficha, el carrito y el menu. Toca "Listo" y a pedir en DSicario.',
           },
-        ], { skipFromIndex: installKind === 'new' ? 3 : 0 });
+        // Saltar (propietario): en la primera vez en este tour el boton
+        // aparece recien despues de Inicio + Explorar + ficha + Checkout
+        // de ejemplo (paso 7 en adelante); si el cliente vuelve al tour
+        // en otra sesion, Saltar sale inmediatamente.
+        ], { skipFromIndex: sessions === 0 ? 7 : 0 });
       } catch (e) {
         // Un fallo leyendo el tour nunca debe romper Inicio.
       }
@@ -1024,7 +1122,7 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
 
   return (
     <View style={[globalStyles.container, { backgroundColor: colors.background }]}>
-      <View style={styles.headerContainer}>
+      <View ref={tourExploreRef} collapsable={false} style={styles.headerContainer}>
         <SearchBar
           value={searchTerm}
           onChangeText={setSearchTerm}

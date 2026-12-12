@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -18,6 +18,7 @@ import { getThemeColors, spacing, typography, borders, shadows } from '../theme/
 import GlassPanel from '../components/GlassPanel';
 import { useAuth } from '../contexts/AuthContext';
 import { useUser } from '../contexts/UserContext';
+import { useTutorial } from '../contexts/TutorialContext';
 import { useCart } from '../contexts/AppContext';
 import { getProposalAgeMs, CHECKOUT_TTL_MS } from '../utils/checkoutSession';
 import { fetchOrders, fetchKitchenOrders, deleteOrdersBatch, archiveTrato, updateOrderStatus } from '../utils/api';
@@ -33,6 +34,13 @@ const PurchaseHistoryScreen = ({ navigation }) => {
   const { user: authUser } = useAuth();
   const { userId, email: contextUserEmail, role, isClientMode } = useUser();
   const { activeStaffMode } = useCart();
+  const { registerTarget: registerTourTarget, unregisterTarget: unregisterTourTarget } = useTutorial();
+  const tourHistoryRef = useRef(null);
+
+  useEffect(() => {
+    registerTourTarget('historial-lista', tourHistoryRef);
+    return () => unregisterTourTarget('historial-lista');
+  }, [registerTourTarget, unregisterTourTarget]);
   
   const [orders, setOrders] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -373,7 +381,7 @@ const PurchaseHistoryScreen = ({ navigation }) => {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
+    <SafeAreaView ref={tourHistoryRef} style={styles.container} edges={['left', 'right', 'bottom']}>
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
           <FontAwesome5 name="chevron-left" size={18} color={colors.text.primary} />

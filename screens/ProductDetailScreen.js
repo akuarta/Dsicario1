@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { 
   View,
   Text, 
@@ -28,6 +28,7 @@ import { CustomHeader } from '../components/CustomHeader';
 import GlassPanel from '../components/GlassPanel';
 import { useThemeMode } from '../contexts/ThemeContext';
 import { useFavorites } from '../contexts/FavoritesContext';
+import { useTutorial } from '../contexts/TutorialContext';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
 
 
@@ -70,6 +71,13 @@ const ProductDetailScreen = ({ navigation, route }) => {
   const { toggleFavorite, isFavorite } = useFavorites();
   const { products, isEditorMode } = useProducts();
   const { username, email, isClientMode, role } = useUser();
+  const { registerTarget: registerTourTarget, unregisterTarget: unregisterTourTarget } = useTutorial();
+  const tourAddRef = useRef(null);
+
+  useEffect(() => {
+    registerTourTarget('detalle-agregar', tourAddRef);
+    return () => unregisterTourTarget('detalle-agregar');
+  }, [registerTourTarget, unregisterTourTarget]);
   
   const isClosed = businessInfo?.closed === true;
 
@@ -376,7 +384,8 @@ const ProductDetailScreen = ({ navigation, route }) => {
         {/* 🛒 Botón de Compra / Agregar */}
         {((isClientMode || role === 'Cliente' || role === 'Admin' || role === 'Owner') && 
           (!isWaiterMode || (isWaiterMode && waiterActiveSession?.cliente))) ? (
-          <TouchableOpacity 
+          <TouchableOpacity
+            ref={tourAddRef}
             activeOpacity={0.8}
             onPress={handleAddToCart}
             disabled={isButtonDisabled}

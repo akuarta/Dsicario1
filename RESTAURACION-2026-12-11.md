@@ -5,7 +5,7 @@
 > **Commit padre:** `fd8d4b7` (docs: reglas del propietario R1-R6 y arquitectura)
 > **Fecha:** 11/12/2026 13:21 AST
 > **Actualizado:** 11/12/2026 13:39 AST — push confirmado y conexión GitHub documentada.
-> **Actualizado:** 12/12/2026 — tutorial spotlight v3 implementado y validado en web.
+> **Actualizado:** 12/12/2026 — tutorial spotlight v4 multitapantalla (incluye drawer, demo local y switch abierto/cerrado), validado en web.
 > **Estado:** todo el código del lote R2/R8–R12 + horario + documentación
 > queda commiteado. `git status` debe quedar limpio después del commit.
 
@@ -66,7 +66,7 @@ npx expo start --web        # o el arranque habitual del proyecto
 | Conexión GitHub persistente | **Hecha y verificada** (§9) |
 | RLS de Supabase | **No aplicado** (solo plan) |
 | APK con estos cambios | **No compilado** (APK instalado es viejo) |
-| Tutorial spotlight (guía sobre Inicio) | **Implementado en código**; validado en web |
+| Tutorial spotlight (todas las pantallas del cliente + drawer) | **Implementado en código**; validado en web |
 
 ---
 
@@ -351,59 +351,77 @@ Marcar esto como pendiente evita dar por cerrado lo que no lo está:
 - [x] **Conexión GitHub persistente** verificada y documentada (§9).
 - [x] **Tutorial spotlight** implementado y validado en web (ver §8);
       falta verlo en el APK compilado.
-- [ ] **Pedido de demostración local** (opcional): simularlo dentro del
-      tour sin tocar el servidor ni el flujo real de pedidos.
+- [x] **Pedido de demostración local** implementado dentro del tour
+      (solo en el teléfono, sin tocar el servidor ni los flujos R1/R2).
+- [x] **Switch abierto/cerrado del local en el drawer** (debajo del ID),
+      conectado como Gestión: horario del servidor manda; cierre manual
+      solo tras éxito del servidor; operable solo por personal fuera del
+      modo cliente.
 
 ---
 
-## 8. Tutorial spotlight — implementado (v3)
+## 8. Tutorial spotlight — implementado (v4 multitapantalla)
 
 Se reemplazó el tutorial de 6 slides por un **tour spotlight** sobre los
-controles reales de Inicio. El componente viejo
-(`components/OnboardingTutorial.js`) queda en el repo como respaldo,
-pero ya **no se monta** en `App.js`.
+controles reales de **todas las pantallas del cliente, incluido el
+drawer**. El componente viejo (`components/OnboardingTutorial.js`)
+queda en el repo como respaldo, pero ya **no se monta** en `App.js`.
 
 Reglas del propietario que cumple:
 
-1. **Cliente nuevo** (instalación limpia, sin perfil): no puede saltar
-   hasta llegar al **4.º paso**. El botón “Saltar” aparece recién ahí.
-2. **Reinstaló la app con sesión/perfil restaurado**: el tour se muestra
-   igual, pero con “Saltar” disponible desde el primer paso.
-3. **Cliente que actualiza a esta versión**: el tour se repite en las
-   próximas aperturas hasta **4 sesiones** o hasta completarlo. Completar
-   el recorrido lo marca como visto; “Saltar” **no** lo marca.
+1. **Reinstala con datos restaurados o actualiza a esta versión**: el
+   tour vuelve a mostrarse (clave v4) y se repite hasta **4 sesiones**
+   o hasta completarlo. Completarlo lo marca como visto; “Saltar” **no**
+   lo marca.
+2. **Botón “Saltar” (texto)**: en la **primera vez** en este tour aparece
+   recién **después de Inicio + Explorar + ficha + Checkout de ejemplo**;
+   si el cliente **vuelve** al tour en otra sesión, “Saltar” sale
+   **inmediatamente** (`skipFromIndex`: 7 en primera sesión, 0 al volver).
+3. **Cliente nuevo** (instalación limpia): mismo tour completo desde su
+   primera sesión.
 
 Implementación:
 
-- **Todo en una sola pantalla (Inicio)**: el tour nunca navega a otra
-  pantalla. Solo mide y alumbra controles de Inicio.
-- 6 pasos: bienvenida/logo → buscador → filtro → primer producto →
-  carrito (si hay artículos) → barra de pestañas.
+- **14 pasos multitapantalla**: Inicio (bienvenida/logo → buscador →
+  filtro → producto) → Explorar → ficha del producto → carrito con
+  **pedido de demostración local** → drawer (perfil → **switch
+  abierto/cerrado del local debajo del ID** → menú) → Historial →
+  Favoritos → Pedidos → cierre en Inicio. El overlay navega con la
+  navegación real (`utils/navigationRef.js`) y abre/cierra el drawer
+  con acciones registradas por Inicio.
+- **Switch abierto/cerrado en el drawer (debajo del ID)**: mismo
+  mecanismo que Gestión — `evalBusinessOpen` (horario del servidor
+  manda; encender no fuerza apertura) y cierre manual guardado con
+  `saveBusinessInfo` solo tras éxito del servidor. Visible para todos
+  como estado; operable solo por personal fuera del modo cliente.
+- **Pedido de demostración local**: agrega un producto de ejemplo solo
+  en el carrito del teléfono (sin GAS/Supabase, sin cocinar nada) y se
+  quita solo al terminar/saltar el tour. No toca los flujos R1/R2.
 - Overlay oscuro con hueco medido **en vivo** (`measureInWindow` en
   móvil, `getBoundingClientRect` en web), nunca coordenadas fijas.
   Alrededor dibuja **ondas tipo radar/spotlight** con
   `react-native-svg`.
-- Si un objetivo no existe (carrito vacío, catálogo vacío), reintenta la
-  medición y salta ese paso sin señalar una esquina vacía.
-- Textos desde `businessInfo.texts` (`tourWelcomeTitle/Body`,
-  `tourSearchTitle/Body`, `tourFilterTitle/Body`,
-  `tourProductTitle/Body`, `tourCartTitle/Body`,
-  `tourTabsTitle/Body`, `tourSkip`, `tourBack`, `tourNext`, `tourDone`)
-  con respaldo local mientras no exista `TextosNegocio` (R12).
-- Persistencia versionada: `@dsicario_tour_inicio_v3_seen`,
-  `@dsicario_tour_inicio_v3_sessions` y
-  `@dsicario_install_kind_v3`. La versión `v3` hizo que el tour
-  volviera a mostrarse al agregar el paso de bienvenida.
+- Si un objetivo no existe en una pantalla, reintenta la medición y
+  salta ese paso sin señalar una esquina vacía.
+- Textos desde `businessInfo.texts` (`tourWelcome*`, `tourSearch*`,
+  `tourFilter*`, `tourProduct*`, `tourExplore*`, `tourDetail*`,
+  `tourDemoCart*`, `tourDrawer*`, `tourOpen*`, `tourMenu*`,
+  `tourHistory*`, `tourFavorites*`, `tourOrders*`, `tourTabs*`,
+  `tourSkip`, `tourBack`, `tourNext`, `tourDone`) con respaldo local
+  mientras no exista `TextosNegocio` (R12).
+- Persistencia versionada: `@dsicario_tour_inicio_v4_seen`,
+  `@dsicario_tour_inicio_v4_sessions` y
+  `@dsicario_install_kind_v4`.
 - Archivos: `components/GuidedTour.js`, `contexts/TutorialContext.js`,
-  `utils/tutorialStorage.js`; anclas en `screens/ProductListScreen.js`,
-  `components/SearchBar.js`, `components/FloatingCartButton.js` y
-  `components/CustomTabBar.js`.
-- **Validado en web** (Chrome Android contra `localhost:8081`):
-  bienvenida, buscador, filtro, producto y pestañas; el paso del carrito
-  se salta solo cuando está vacío. Falta verlo en el APK.
-- **Pedido de demostración local**: propuesto, aún no implementado.
-  Debe vivir solo en el teléfono (sin GAS/Supabase) y simularse dentro
-  del tour, en la misma pantalla, para no tocar los flujos R1/R2.
+  `utils/tutorialStorage.js`, `utils/navigationRef.js` (ref en
+  `navigation/AppNavigator.js`); anclas en `ProductListScreen`
+  (Inicio/Explorar + acciones del drawer), `SearchBar`,
+  `FloatingCartButton`, `CustomTabBar`, `ProductDetailScreen`,
+  `CartScreen`, `ProfileDrawerContent`, `PurchaseHistoryScreen`,
+  `FavoritesScreen` y `OrderCenterScreen`.
+- **Validado en web**: Babel en todos los archivos tocados y bundle
+  `localhost:8081` con las anclas v4. Falta ver el recorrido completo
+  en el APK compilado.
 
 ---
 
@@ -446,6 +464,6 @@ mantener la conexión.
 2. Crear/poblar `TextosNegocio` y verificar R12 en web.
 3. Validar el horario en web una vez más y luego lanzar **una** preview.
 4. Instalar por ADB y verificar en pantalla real.
-5. Tutorial spotlight: ya está implementado y validado en web; al compilar
-   la preview, verificar el recorte en pantalla real y decidir si se agrega
-   el pedido de demostración local (solo en el teléfono).
+5. Tutorial spotlight v4: ya está implementado (multitapantalla, demo
+   local y switch abierto/cerrado en el drawer) y validado en web; al
+   compilar la preview, verificar el recorrido completo en pantalla real.

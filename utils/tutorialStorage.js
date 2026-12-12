@@ -1,17 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// Tour versionado. "v3" es el recorrido con spotlight/radar sobre los
-// controles reales de Inicio. Una clave nueva obliga a verlo a los
-// clientes que actualizan la app.
-export const TOUR_INICIO_VERSION = 'v3';
-export const TOUR_SEEN_KEY = '@dsicario_tour_inicio_v3_seen';
-export const TOUR_SESSIONS_KEY = '@dsicario_tour_inicio_v3_sessions';
+// Tour versionado. "v4" es el recorrido multitapantalla con spotlight/radar
+// sobre todas las pantallas del cliente, incluido el drawer. Una clave
+// nueva obliga a verlo a los clientes que actualizan la app.
+export const TOUR_INICIO_VERSION = 'v4';
+export const TOUR_SEEN_KEY = '@dsicario_tour_inicio_v4_seen';
+export const TOUR_SESSIONS_KEY = '@dsicario_tour_inicio_v4_sessions';
 export const DEFAULT_TOUR_SESSIONS = 4;
 
 // Tipo de instalación persistido: distingue "cliente nuevo" de
 // "reinstaló con datos restaurados". Se decide en el primer arranque,
 // antes del login, y se conserva aunque el cliente tarde en entrar.
-const INSTALL_KIND_KEY = '@dsicario_install_kind_v3';
+const INSTALL_KIND_KEY = '@dsicario_install_kind_v4';
 const PROFILE_KEY = '@dsicario_user_profile';
 const USER_KEY = '@dsicario_user';
 
