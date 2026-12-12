@@ -564,6 +564,21 @@ const RiderScreen = ({ navigation, route }) => {
     });
   }, [orders, activeTab]);
 
+  // Ruta activa: ya hay pedidos formalizados EN CAMINO. Mientras la
+  // ruta esta en curso se BLOQUEAN Tratos y Recoger (solo En Camino,
+  // Ruta e Historial quedan disponibles); al entregar todo se liberan.
+  const routeLocked = orders.some((o) => {
+    if (!/^PED/i.test(String(o.ID_Pedido || o.id || ''))) return false;
+    const s = String(o.estado || '').toLowerCase().trim();
+    return s === 'on_the_way' || s === 'transit' || s === 'en camino';
+  });
+
+  useEffect(() => {
+    if (routeLocked && (activeTab === 'tratos' || activeTab === 'ready')) {
+      setActiveTab('route');
+    }
+  }, [routeLocked, activeTab]);
+
   const handleAction = (type, val) => {
     if (type === 'whatsapp') {
       Linking.openURL(`whatsapp://send?phone=${val}&text=Hola, soy tu repartidor de DSicario.`).catch(() => console.warn('[Rider] WhatsApp no instalado'));
@@ -589,7 +604,7 @@ const RiderScreen = ({ navigation, route }) => {
       try {
         await pickupOrder(orderId, riderId);
         await loadData(true);
-        setActiveTab('on_the_way');
+        setActiveTab('route'); // ruta automatica tras recoger
       } catch (error) {
         showAlert('Error', 'Error al actualizar.');
       } finally {
@@ -633,7 +648,7 @@ const RiderScreen = ({ navigation, route }) => {
         await Promise.all(selectedOrders.map(id => pickupOrder(id, riderId)));
         setSelectedOrders([]); // Limpiar selección
         await loadData(true);
-        setActiveTab('on_the_way');
+        setActiveTab('route'); // ruta automatica tras recoger
         showAlert('✅ Éxito', `${selectedOrders.length} pedidos recogidos correctamente.`);
       } catch (error) {
         showAlert('Error', 'No se pudieron recoger algunos pedidos.');
@@ -713,6 +728,7 @@ const RiderScreen = ({ navigation, route }) => {
     tabContainer: { flexDirection: 'row', paddingHorizontal: spacing.md, marginTop: -15, zIndex: 10 },
     tab: { flex: 1, flexShrink: 1, minWidth: 0, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, paddingVertical: 8, paddingHorizontal: 2, marginHorizontal: 2, borderRadius: 15, gap: 2, elevation: 4, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 3 },
     activeTab: { borderBottomWidth: 3, borderBottomColor: colors.primary },
+    lockedTab: { opacity: 0.45 },
     tabText: { fontSize: 9, color: colors.text.secondary, flexShrink: 1, textAlign: 'center' },
     badgeCount: { backgroundColor: colors.primary, paddingHorizontal: 6, borderRadius: 10, marginLeft: 4 },
     badgeText: { color: '#FFF', fontSize: 9, fontWeight: 'bold' },
@@ -810,10 +826,7 @@ const RiderScreen = ({ navigation, route }) => {
       padding: spacing.md, 
       // La tab bar flotante global pasa POR ENCIMA de este pie: sin este
       // colchón el botón queda tapado por ella.
-      ...Platform.select({
-        web: { paddingBottom: spacing.md },
-        default: { paddingBottom: 110 },
-      }),
+      paddingBottom: 110,
       backgroundColor: colors.surface, 
       borderTopWidth: 1, 
       borderColor: colors.border,
@@ -1073,12 +1086,12 @@ const RiderScreen = ({ navigation, route }) => {
         </View>
       </LinearGradient>
       <View style={styles.tabContainer}>
-        <TouchableOpacity style={[styles.tab, activeTab === 'tratos' && styles.activeTab]} onPress={() => setActiveTab('tratos')}>
+        <TouchableOpacity style={[styles.tab, activeTab === 'tratos' && styles.activeTab, routeLocked && styles.lockedTab]} disabled={routeLocked} onPress={() => { if (!routeLocked) setActiveTab('tratos'); }}>
           <FontAwesome5 name="handshake" size={16} color={activeTab === 'tratos' ? colors.primary : colors.text.secondary} />
           <Text style={[styles.tabText, activeTab === 'tratos' && { color: colors.primary, fontWeight: 'bold' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>TRATOS</Text>
           {riderTratos.length > 0 && <View style={styles.badgeCount}><Text style={styles.badgeText}>{riderTratos.length}</Text></View>}
         </TouchableOpacity>
-        <TouchableOpacity style={[styles.tab, activeTab === 'ready' && styles.activeTab]} onPress={() => setActiveTab('ready')}>
+        <TouchableOpacity style={[styles.tab, activeTab === 'ready' && styles.activeTab, routeLocked && styles.lockedTab]} disabled={routeLocked} onPress={() => { if (!routeLocked) setActiveTab('ready'); }}>
           <MaterialCommunityIcons name="package-variant" size={16} color={activeTab === 'ready' ? colors.primary : colors.text.secondary} />
           <Text style={[styles.tabText, activeTab === 'ready' && { color: colors.primary, fontWeight: 'bold' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>RECOGER</Text>
           {orders.filter(o => /^PED/i.test(String(o.ID_Pedido || o.id || '')) && ['pending', 'accepted', 'ready', 'listo'].includes(o.estado)).length > 0 && <View style={styles.badgeCount}><Text style={styles.badgeText}>{orders.filter(o => /^PED/i.test(String(o.ID_Pedido || o.id || '')) && ['pending', 'accepted', 'ready', 'listo'].includes(o.estado)).length}</Text></View>}
@@ -1128,10 +1141,11 @@ const RiderScreen = ({ navigation, route }) => {
                       zoomControl={true}
                     >
                       <LeafletMapCenterer useMap={useMap} routeSegments={routeSegments} currentRegion={currentRegion} isLoadingRoutes={isLoadingRoutes} />
-                      <TileLayer 
+                      <TileLayer
+                        attribution="&copy; OpenStreetMap contributors"
                         url={darkMode 
-                          ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" 
-                          : "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+                          ? "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+                          : "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
                         } 
                       />
 
