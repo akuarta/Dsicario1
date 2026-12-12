@@ -23,6 +23,7 @@ import ConfigStack from './ConfigStack';
 import GestionStack from './GestionStack';
 import StaffModeScreen from '../screens/StaffModeScreen';
 import ProfileDrawerContent from '../components/ProfileDrawerContent';
+import OwnerHomeScreen from '../screens/OwnerHomeScreen';
 import DeliveryTrackingScreen from '../screens/DeliveryTrackingScreen';
 import ProductDetailScreen from '../screens/ProductDetailScreen';
 import LoadingModal from '../components/LoadingModal';
@@ -164,6 +165,8 @@ const MainTabs = () => {
       if (isDelivery && !isAdmin) return RiderScreen;
       if (isMesero && !isAdmin) return WaiterScreen;
     }
+    // Owner/Admin sin modulo ni modo cliente: su Inicio es el personal en vivo.
+    if (!isClientMode && isAdmin && !activeStaffMode) return OwnerHomeScreen;
     return InicioStack;
   };
 

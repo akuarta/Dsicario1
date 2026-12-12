@@ -67,6 +67,7 @@ npx expo start --web        # o el arranque habitual del proyecto
 | RLS de Supabase | **No aplicado** (solo plan) |
 | APK con estos cambios | **No compilado** (APK instalado es viejo) |
 | Tutorial spotlight (todas las pantallas del cliente + drawer) | **Implementado en código**; validado en web |
+| Inicio Owner/Admin: tarjetas de personal en vivo | **Implementado en código**; validado en web |
 
 ---
 
