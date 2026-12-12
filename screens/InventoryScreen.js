@@ -63,7 +63,11 @@ const InventoryScreen = ({ navigation }) => {
   const [isRestockModalVisible, setIsRestockModalVisible] = useState(false);
   const [isEditModalVisible, setIsEditModalVisible] = useState(false);
   const [savingAction, setSavingAction] = useState(false);
-  const [editData, setEditData] = useState({ stock: '', minimo: '', maximo: '', unidades: '', codigoBarras: '' });
+  const [editData, setEditData] = useState({ stock: '', minimo: '', maximo: '', unidades: '', codigoBarras: '', categoria: 'Directo' });
+  const [countVisible, setCountVisible] = useState(false);
+  const [countDraft, setCountDraft] = useState({});
+  const [countSaving, setCountSaving] = useState(false);
+  const [countProgress, setCountProgress] = useState('');
   const [scannerVisible, setScannerVisible] = useState(false);
   const [scanTarget, setScanTarget] = useState('search'); // search | assign | edit | new
   const [scanItemId, setScanItemId] = useState(null);
@@ -98,7 +102,8 @@ const InventoryScreen = ({ navigation }) => {
     cantEntrada: '0',
     cantSalida: '0',
     stockMinimo: '5',
-    codigoBarras: ''
+    codigoBarras: '',
+    categoria: 'Directo'
   });
 
   const loadInventory = useCallback(async (showLoading = true) => {
@@ -285,6 +290,64 @@ const InventoryScreen = ({ navigation }) => {
     }
   };
 
+  // Conteo fisico (hacer inventario): cargar cantidades contadas y
+  // reiniciar el stock de cada materia solo tras exito del servidor.
+  const openCountInventory = () => {
+    const draft = {};
+    inventory.forEach((i) => { draft[i.id] = String(i.stockActual ?? ''); });
+    setCountDraft(draft);
+    setCountProgress('');
+    setCountVisible(true);
+  };
+
+  const handleApplyCount = async () => {
+    const changed = [];
+    for (const item of inventory) {
+      const raw = String(countDraft[item.id] ?? '').trim();
+      const val = parseFloat(raw);
+      if (raw === '' || Number.isNaN(val) || val < 0) {
+        showAlert('Error', `Cantidad inválida en "${item.nombre}".`);
+        return;
+      }
+      if (val !== item.stockActual) changed.push({ item, val });
+    }
+    if (changed.length === 0) {
+      setCountVisible(false);
+      return;
+    }
+    setCountSaving(true);
+    let ok = 0;
+    const failed = [];
+    for (let idx = 0; idx < changed.length; idx++) {
+      const { item, val } = changed[idx];
+      setCountProgress(`Guardando ${idx + 1}/${changed.length}: ${item.nombre}…`);
+      try {
+        const res = await updateAlmacenItem(item.id, {
+          'cant. en almacen': val,
+          'Coste total': val * (parseFloat(item.costoUnitario) || 0),
+        });
+        if (res?.success) {
+          ok++;
+          setInventory((prev) => prev.map((a) => (a.id === item.id ? { ...a, stockActual: val } : a)));
+        } else {
+          failed.push(item.nombre);
+        }
+      } catch (e) {
+        failed.push(item.nombre);
+      }
+    }
+    setCountSaving(false);
+    setCountProgress('');
+    if (failed.length === 0) {
+      setCountVisible(false);
+      showAlert('✅ Inventario actualizado', `Se reiniciaron ${ok} cantidades.`);
+      loadInventory(false);
+    } else {
+      showAlert('Guardado parcial', `Guardados ${ok}. Fallaron: ${failed.slice(0, 5).join(', ')}`);
+      loadInventory(false);
+    }
+  };
+
   const handleAddMaterial = async () => {
     if (!newItem.nombre) return;
     setSavingAction(true);
@@ -308,7 +371,8 @@ const InventoryScreen = ({ navigation }) => {
         'Coste unitario': parseFloat(newItem.costoUnitario) || 0,
         'Coste total': (parseFloat(newItem.cantidadEmpaque) || 0) * (parseFloat(newItem.costoPorEmpaque) || 0),
         'Stock minimo': parseFloat(newItem.stockMinimo) || 5,
-        'Codigo de barras': String(newItem.codigoBarras || '').trim()
+        'Codigo de barras': String(newItem.codigoBarras || '').trim(),
+        'Categoria': newItem.categoria || 'Directo'
       };
 
       const newId = `MP${Date.now().toString().slice(-6)}`;
@@ -332,7 +396,8 @@ const InventoryScreen = ({ navigation }) => {
           cantEntrada: '0',
           cantSalida: '0',
           stockMinimo: '5',
-          codigoBarras: ''
+          codigoBarras: '',
+          categoria: 'Directo'
         });
         loadInventory();
       }
@@ -388,6 +453,7 @@ const InventoryScreen = ({ navigation }) => {
         'Stock maximo': parseFloat(editData.maximo) || 0,
         'Coste total': stockVal * (parseFloat(selectedItem.costoUnitario) || 0),
         'Codigo de barras': String(editData.codigoBarras || '').trim(),
+        'Categoria': editData.categoria || 'Directo',
       };
       const undVal = parseFloat(editData.unidades);
       if (!Number.isNaN(undVal) && String(editData.unidades).trim() !== '') {
@@ -401,8 +467,8 @@ const InventoryScreen = ({ navigation }) => {
         const maxVal = parseFloat(editData.maximo) || 0;
         const undValOpt = parseFloat(editData.unidades);
         const undUpdate = (!Number.isNaN(undValOpt) && String(editData.unidades).trim() !== '') ? { cantidadUnidades: undValOpt } : {};
-        setInventory(prev => prev.map(a => a.id === selectedItem.id ? { ...a, stockActual: stockVal, stockMinimo: minVal, stockMaximo: maxVal, codigoBarras: String(editData.codigoBarras || '').trim(), ...undUpdate } : a));
-        setSelectedItem(prev => (prev ? { ...prev, stockActual: stockVal, stockMinimo: minVal, stockMaximo: maxVal, codigoBarras: String(editData.codigoBarras || '').trim(), ...undUpdate } : prev));
+        setInventory(prev => prev.map(a => a.id === selectedItem.id ? { ...a, stockActual: stockVal, stockMinimo: minVal, stockMaximo: maxVal, codigoBarras: String(editData.codigoBarras || '').trim(), categoria: editData.categoria || 'Directo', ...undUpdate } : a));
+        setSelectedItem(prev => (prev ? { ...prev, stockActual: stockVal, stockMinimo: minVal, stockMaximo: maxVal, codigoBarras: String(editData.codigoBarras || '').trim(), categoria: editData.categoria || 'Directo', ...undUpdate } : prev));
         setIsEditModalVisible(false);
       } else {
         showAlert('Error', 'No se pudo guardar el stock.');
@@ -533,6 +599,7 @@ const InventoryScreen = ({ navigation }) => {
                   maximo: String(item.stockMaximo || ''),
                     unidades: String(item.cantidadUnidades || ''),
                   codigoBarras: String(item.codigoBarras || ''),
+                  categoria: item.categoria || 'Directo',
                 });
                 setIsEditModalVisible(true);
               }} />
@@ -569,6 +636,12 @@ const InventoryScreen = ({ navigation }) => {
             style={styles.backButton}
           >
             <FontAwesome5 name="sync" size={18} color={colors.primary} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={openCountInventory}
+            style={styles.backButton}
+          >
+            <FontAwesome5 name="clipboard-check" size={20} color={colors.primary} />
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => openScanner('search')}
@@ -625,6 +698,77 @@ const InventoryScreen = ({ navigation }) => {
     </SafeAreaView>
       
       {/* Botón Flotante para Agregar */}
+      {/* Modal Hacer Inventario (conteo físico / reiniciar cantidades) */}
+      <Modal
+        visible={countVisible}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => { if (!countSaving) setCountVisible(false); }}
+      >
+        <View style={styles.modalOverlay}>
+          <GlassPanel style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.text.primary }]}>Hacer inventario</Text>
+              <TouchableOpacity onPress={() => { if (!countSaving) setCountVisible(false); }} style={styles.closeButton}>
+                <FontAwesome5 name="times" size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <Text style={{ color: colors.textSecondary, marginBottom: 10 }}>
+              Cuenta cada materia y escribe su cantidad actual. Al reiniciar solo se guarda lo que cambió, directo al servidor.
+            </Text>
+            <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
+              {['Directo', 'Indirecto', 'Servicio', 'Energia'].map((cat) => {
+                const group = inventory.filter((i) => (i.categoria || 'Directo') === cat);
+                if (group.length === 0) return null;
+                return (
+                  <View key={cat} style={{ marginBottom: 12 }}>
+                    <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '900', marginBottom: 6 }}>
+                      {cat === 'Energia' ? 'ENERGÍA' : cat.toUpperCase()}
+                    </Text>
+                    {group.map((item) => {
+                      const draftVal = parseFloat(countDraft[item.id]);
+                      const diff = !Number.isNaN(draftVal) ? draftVal - item.stockActual : null;
+                      return (
+                        <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ color: colors.text.primary, fontWeight: '700' }} numberOfLines={1}>{item.nombre}</Text>
+                            <Text style={{ color: colors.textSecondary, fontSize: 11 }}>
+                              {`Actual: ${item.stockActual}${diff !== null && diff !== 0 ? ` · Diferencia: ${diff > 0 ? '+' : ''}${diff}` : ''}`}
+                            </Text>
+                          </View>
+                          <TextInput
+                            style={{ width: 92, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 10, color: colors.text.primary, textAlign: 'center' }}
+                            keyboardType="numeric"
+                            value={String(countDraft[item.id] ?? '')}
+                            onChangeText={(v) => setCountDraft((prev) => ({ ...prev, [item.id]: v }))}
+                            placeholder={String(item.stockActual ?? '')}
+                            placeholderTextColor={colors.textSecondary}
+                            editable={!countSaving}
+                          />
+                        </View>
+                      );
+                    })}
+                  </View>
+                );
+              })}
+            </ScrollView>
+            {countProgress ? (
+              <Text style={{ color: colors.textSecondary, fontSize: 12, marginBottom: 8 }}>{countProgress}</Text>
+            ) : null}
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                onPress={() => setCountVisible(false)}
+                disabled={countSaving}
+                style={{ flex: 1, padding: 14, borderRadius: 12, alignItems: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}
+              >
+                <Text style={{ color: colors.text.primary, fontWeight: '700' }}>Cancelar</Text>
+              </TouchableOpacity>
+              <AppButton variant="primary" solid title="Reiniciar cantidades" loading={countSaving} disabled={countSaving} onPress={handleApplyCount} style={{ flex: 1 }} />
+            </View>
+          </GlassPanel>
+        </View>
+      </Modal>
+
       {/* Escáner de códigos de barras (buscar / asignar / rellenar) */}
       <Modal
         visible={scannerVisible}
@@ -738,6 +882,14 @@ const InventoryScreen = ({ navigation }) => {
                 <FontAwesome5 name="barcode" size={18} color="#FFF" />
               </TouchableOpacity>
             </View>
+            <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }}>CATEGORÍA</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+              {['Directo', 'Indirecto', 'Servicio', 'Energia'].map((cat) => (
+                <TouchableOpacity key={cat} onPress={() => setEditData((prev) => ({ ...prev, categoria: cat }))} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, borderWidth: 1, borderColor: editData.categoria === cat ? colors.primary : colors.border, backgroundColor: editData.categoria === cat ? colors.primary + '22' : colors.surface }}>
+                  <Text style={{ color: editData.categoria === cat ? colors.primary : colors.textSecondary, fontWeight: '700', fontSize: 12 }}>{cat === 'Energia' ? 'Energía' : cat}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <TouchableOpacity
                 onPress={() => setIsEditModalVisible(false)}
@@ -831,6 +983,7 @@ const InventoryScreen = ({ navigation }) => {
                           maximo: String(selectedItem.stockMaximo || ''),
                           unidades: String(selectedItem.cantidadUnidades || ''),
                           codigoBarras: String(selectedItem.codigoBarras || ''),
+                          categoria: selectedItem.categoria || 'Directo',
                         });
                         setIsModalVisible(false);
                         setIsEditModalVisible(true);
@@ -855,6 +1008,10 @@ const InventoryScreen = ({ navigation }) => {
                     <View style={styles.detailRow}>
                       <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Código de barras:</Text>
                       <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.detailValue, { color: colors.text.primary }]}>{selectedItem.codigoBarras || '—'}</Text>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Categoría:</Text>
+                      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.detailValue, { color: colors.text.primary }]}>{selectedItem.categoria === 'Energia' ? 'Energía' : (selectedItem.categoria || 'Directo')}</Text>
                     </View>
                     <View style={styles.detailRow}>
                       <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Entradas totales:</Text>
@@ -1105,6 +1262,17 @@ const InventoryScreen = ({ navigation }) => {
                     <TouchableOpacity onPress={() => openScanner('new')} style={{ backgroundColor: colors.primary, borderRadius: 12, paddingHorizontal: 14, justifyContent: 'center', alignItems: 'center' }}>
                       <FontAwesome5 name="barcode" size={18} color="#FFF" />
                     </TouchableOpacity>
+                  </View>
+                </View>
+
+                <View style={styles.formGroup}>
+                  <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>CATEGORÍA</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {['Directo', 'Indirecto', 'Servicio', 'Energia'].map((cat) => (
+                      <TouchableOpacity key={cat} onPress={() => setNewItem((prev) => ({ ...prev, categoria: cat }))} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, borderWidth: 1, borderColor: newItem.categoria === cat ? colors.primary : colors.border, backgroundColor: newItem.categoria === cat ? colors.primary + '22' : colors.surface }}>
+                        <Text style={{ color: newItem.categoria === cat ? colors.primary : colors.textSecondary, fontWeight: '700', fontSize: 12 }}>{cat === 'Energia' ? 'Energía' : cat}</Text>
+                      </TouchableOpacity>
+                    ))}
                   </View>
                 </View>
 

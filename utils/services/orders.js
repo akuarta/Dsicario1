@@ -88,6 +88,7 @@ export const mapOrderData = (order, itemsMap = {}) => {
     ID_Pedido: orderId,
     Cliente: getRobustProp(order, 'Cliente') || getRobustProp(order, 'NombreUser') || 'Desconocido',
     TipoPago: getRobustProp(order, 'Metodo') || getRobustProp(order, 'metodo') || '',
+    inventarioDescontado: getRobustProp(order, 'Inventario_Descontado') || '',
   };
 };
 
@@ -291,67 +292,83 @@ export const processRiderCommission = async (orderId) => {
  * Intelligent Inventory Deduction:
  * Matches order items with Recipes and subtracts from Warehouse stock
  */
-export const processInventoryDeduction = async (orderId) => {
+export const processInventoryDeduction = async (orderId, knownItems = null) => {
+  const result = { success: false, deducted: [], failed: [] };
   try {
-    console.log(`🔍 [INVENTARIO] Procesando deducción para pedido: ${orderId}`);
-    
-    const orderDetails = await fetchOrderDetails(orderId);
-    if (!orderDetails || !orderDetails.productos) {
-      console.warn(`⚠️ [INVENTARIO] No se encontraron detalles para el pedido ${orderId}`);
-      return;
+    const cleanId = String(orderId).split('.')[0].trim();
+    const details = await fetchOrderDetails(cleanId).catch(() => null);
+    if (details?.inventarioDescontado === 'SI') {
+      console.log(`[INVENTARIO] Pedido ${cleanId} ya descontado, se omite.`);
+      result.success = true;
+      result.skipped = true;
+      return result;
+    }
+    const productos = (Array.isArray(knownItems) && knownItems.length > 0)
+      ? knownItems
+      : (details?.productos || details?.items || []);
+    if (!productos.length) {
+      console.warn(`[INVENTARIO] Sin productos para deducir en ${cleanId}`);
+      return result;
     }
 
-    console.log(`📋 [INVENTARIO] Productos en el pedido:`, orderDetails.productos.length);
-    
-    const recetas = await fetchRecetas();
-    const almacen = await fetchAlmacen();
+    const [recetas, almacen] = await Promise.all([fetchRecetas(), fetchAlmacen()]);
 
-    for (const prod of orderDetails.productos) {
-      const productName = prod.nombre;
-      const quantity = prod.cantidad || 1;
-      
-      console.log(`🍴 [INVENTARIO] Buscando receta para: "${productName}" (Cant: ${quantity})`);
-      
-      // La columna en la hoja Recetas es "Producto"
-      const receta = recetas.filter(r =>
-        String(getRobustProp(r, 'productos terminados') || getRobustProp(r, 'Producto') || '').toLowerCase().trim() === productName.toLowerCase().trim()
+    // Agrupar por ingrediente ANTES de escribir: una sola escritura por insumo.
+    const totals = new Map();
+    for (const prod of productos) {
+      const productName = String(prod.nombre || prod.name || '').trim();
+      const quantity = parseFloat(prod.cantidad || prod.quantity) || 1;
+      if (!productName) continue;
+      const receta = (recetas || []).filter(r =>
+        String(getRobustProp(r, 'productos terminados') || getRobustProp(r, 'Producto') || '').toLowerCase().trim() === productName.toLowerCase()
       );
+      for (const ing of receta) {
+        const ingredientName = String(getRobustProp(ing, 'ingrediente') || getRobustProp(ing, 'Ingrediente') || '').trim();
+        const amountPerUnit = parseFloat(getRobustProp(ing, 'cant. pocion') || getRobustProp(ing, 'Cantidad') || getRobustProp(ing, 'cantidad')) || 0;
+        const total = amountPerUnit * quantity;
+        if (!ingredientName || total <= 0) continue;
+        const key = ingredientName.toLowerCase();
+        totals.set(key, (totals.get(key) || 0) + total);
+      }
+    }
 
-      if (receta.length === 0) {
-        console.warn(`⚠️ [INVENTARIO] No hay receta para "${productName}"`);
+    for (const [key, totalToDeduct] of totals.entries()) {
+      const almacenItem = (almacen || []).find(a => String(a.nombre).toLowerCase().trim() === key);
+      if (!almacenItem) {
+        console.warn(`[INVENTARIO] Ingrediente "${key}" no encontrado en Almacen`);
+        result.failed.push(key);
         continue;
       }
-
-      console.log(`📖 [INVENTARIO] Receta encontrada con ${receta.length} ingredientes`);
-
-      for (const ing of receta) {
-        const ingredientName = getRobustProp(ing, 'ingrediente') || getRobustProp(ing, 'Ingrediente');
-        const amountPerUnit = parseFloat(getRobustProp(ing, 'cant. pocion') || getRobustProp(ing, 'Cantidad')) || 0;
-        const totalToDeduct = amountPerUnit * quantity;
-
-        if (totalToDeduct <= 0) continue;
-
-        console.log(`   - Necesario: ${totalToDeduct} de "${ingredientName}"`);
-
-        const almacenItem = almacen.find(a => 
-          String(a.nombre).toLowerCase().trim() === String(ingredientName).toLowerCase().trim()
-        );
-
-        if (almacenItem) {
-          console.log(`   ✅ [INVENTARIO] Descontando: ${almacenItem.stockActual} -> ${Math.max(0, almacenItem.stockActual - totalToDeduct)}`);
-          
-          await updateAlmacenItem(almacenItem.id, {
-            'cant. en almacen': Math.max(0, almacenItem.stockActual - totalToDeduct)
-          });
-        } else {
-          console.warn(`   ❌ [INVENTARIO] Ingrediente "${ingredientName}" no encontrado en Almacen`);
-        }
+      const usePorciones = (almacenItem.cantidadPorciones || 0) > 0;
+      const current = usePorciones ? almacenItem.cantidadPorciones : (almacenItem.stockActual || 0);
+      const next = Math.max(0, current - totalToDeduct);
+      const payload = usePorciones
+        ? { 'cant. porcion': next }
+        : { 'cant. en almacen': next, 'cant. de salida': (almacenItem.salidas || 0) + totalToDeduct };
+      const res = await updateAlmacenItem(almacenItem.id, payload);
+      if (res?.success) {
+        result.deducted.push({ id: almacenItem.id, nombre: almacenItem.nombre, cantidad: totalToDeduct });
+      } else {
+        result.failed.push(almacenItem.nombre);
       }
     }
-    console.log(`✨ [INVENTARIO] Deducción completada para pedido ${orderId}`);
+
+    if (result.failed.length === 0 && result.deducted.length > 0) {
+      await gasPost({
+        action: 'UPSERT',
+        sheet: 'Pedidos',
+        idField: 'ID_Pedido',
+        data: { 'ID_Pedido': cleanId, 'Inventario_Descontado': 'SI' },
+      }).catch(() => null);
+      result.success = true;
+    } else if (result.failed.length === 0) {
+      result.success = true;
+    }
+    console.log(`[INVENTARIO] Deduccion ${cleanId}: ${result.deducted.length} insumos, fallos ${result.failed.length}`);
   } catch (error) {
-    console.error('💥 [INVENTARIO] Error crítico en deducción:', error);
+    console.warn('[INVENTARIO] Error en deduccion:', error?.message || error);
   }
+  return result;
 };
 
 /**
@@ -1584,7 +1601,19 @@ export const saveOrder = async (orderData) => {
       const detailPromises = orderData.items.map(item => 
         saveOrderDetail({ orderId: internalId, ...item })
       );
-      Promise.all(detailPromises).catch(err => console.error('❌ Error saving details:', err));
+      try {
+        await Promise.all(detailPromises);
+      } catch (err) {
+        console.warn('[INVENTARIO] guardando detalles:', err?.message || err);
+      }
+      // Descuento de materias primas por receta: solo tras formalizar
+      // en el servidor (PED creado). Si falla, el pedido igual queda
+      // formalizado y se registra en consola para reintentar luego.
+      try {
+        await processInventoryDeduction(internalId, orderData.items || []);
+      } catch (e) {
+        console.warn('[INVENTARIO] deduccion:', e?.message || e);
+      }
 
       // ✅ MODULARIDAD: Inyectar el pedido nuevo en la caché inmediatamente
       // para que aparezca en la Central de Pedidos sin esperar el ciclo de 45s
@@ -1760,6 +1789,7 @@ export const fetchOrderDetails = async (orderId) => {
         whatsapp: getRobustProp(order, 'WhatsApp') || '',
         riderId: getRobustProp(order, 'ID_Rider') || getRobustProp(order, 'Delivery') || getRobustProp(order, 'id_repartidor') || '',
         total: parseFloat(getRobustProp(order, 'Total')) || 0,
+        inventarioDescontado: getRobustProp(order, 'Inventario_Descontado') || '',
         estimatedTime: '20-30 min',
         direccion: getRobustProp(order, 'Direccion') || getRobustProp(order, 'direccion') || getRobustProp(order, 'Dirección') || getRobustProp(order, 'Ubicacion') || getRobustProp(order, 'Ubicación') || '',
         location: clientLocation,
