@@ -620,6 +620,30 @@ export const evalBusinessOpen = (businessInfo, now = new Date()) => {
   return false;
 };
 
+/** Config de propina obligatoria (10% por defecto) desde datos del servidor. */
+export const getTipConfig = (businessInfo) => {
+  const raw = businessInfo?.texts?.tipConfig;
+  let cfg = {};
+  if (raw && typeof raw === 'object') cfg = raw;
+  else if (typeof raw === 'string' && raw.trim()) {
+    try { cfg = JSON.parse(raw); } catch { cfg = {}; }
+  }
+  const pctRaw = Number(cfg.pct ?? businessInfo?.propinaPct ?? 10);
+  return {
+    pct: Number.isFinite(pctRaw) && pctRaw >= 0 && pctRaw <= 100 ? pctRaw : 10,
+    mesero: cfg.mesero !== false,
+    delivery: cfg.delivery === true,
+  };
+};
+
+export const calcMandatoryTip = (subtotal, businessInfo, deliveryType) => {
+  const cfg = getTipConfig(businessInfo);
+  const isDelivery = deliveryType === 'delivery';
+  const applies = isDelivery ? cfg.delivery : cfg.mesero;
+  const monto = applies ? Math.round(((parseFloat(subtotal) || 0) * cfg.pct) / 100 * 100) / 100 : 0;
+  return { pct: applies ? cfg.pct : 0, monto, applies };
+};
+
 /**
  * Purga un pedido de la cache completa en memoria y persistente
  * (todas las hojas) sin llamadas de red: al sincronizar de nuevo,

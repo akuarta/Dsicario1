@@ -409,6 +409,23 @@ const ProfileDrawerContent = (props) => {
             <FontAwesome5 name="chevron-right" size={14} color={colors.primary} />
           </TouchableOpacity>
         )}
+        {!isStaff && (
+          <TouchableOpacity
+            style={[styles.modeSection, { marginTop: 10, marginBottom: 0, borderBottomWidth: 0, borderRadius: 15 }]}
+            onPress={() => { props.navigation.navigate('MainTabs', { screen: 'Configuracion', params: { screen: 'Únete' } }); props.navigation.closeDrawer(); }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+              <View style={{ backgroundColor: colors.primary, padding: 8, borderRadius: 10, marginRight: 12 }}>
+                <FontAwesome5 name="user-plus" size={16} color="#FFF" />
+              </View>
+              <View>
+                <Text style={styles.modeText}>¿Quieres ser empleado?</Text>
+                <Text style={styles.modeSub}>Únete al equipo DSicario</Text>
+              </View>
+            </View>
+            <FontAwesome5 name="chevron-right" size={14} color={colors.primary} />
+          </TouchableOpacity>
+        )}
         <View style={styles.menuContainer}>
           {menuItems.map((item, idx) => {
             if (item.visible === false) return null;

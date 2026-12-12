@@ -5,6 +5,7 @@ import ConfigScreen from '../screens/ConfigScreen';
 import ConfigPersonalDataScreen from '../screens/ConfigPersonalDataScreen';
 import NotificationsScreen from '../screens/NotificationsScreen';
 import PrivacyPolicyScreen from '../screens/PrivacyPolicyScreen';
+import JoinUsScreen from '../screens/JoinUsScreen';
 
 const Stack = createStackNavigator();
 
@@ -31,6 +32,11 @@ const ConfigStack = () => {
       <Stack.Screen
         name="Privacidad"
         component={PrivacyPolicyScreen}
+        options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="Únete"
+        component={JoinUsScreen}
         options={{ headerShown: false }}
       />
     </Stack.Navigator>

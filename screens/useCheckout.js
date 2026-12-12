@@ -20,7 +20,7 @@ import { saveCheckoutSession, loadCheckoutSession, clearCheckoutSession, isSessi
 import { NotificationService } from '../utils/notificationService';
 import { CONFIG } from '../constants/Config';
 import { getRouteDetails } from '../utils/api';
-import { evalBusinessOpen } from '../utils/apiCore';
+import { evalBusinessOpen, calcMandatoryTip } from '../utils/apiCore';
 import { generatePDFBase64 } from '../utils/pdfGenerator';
 import { generateInvoice } from '../utils/invoiceService';
 
@@ -181,7 +181,8 @@ export function useCheckout({ navigation, route }) {
   const taxInclusive = businessInfo?.taxInclusive === true;
   const itbis = subtotal * taxRate;
   const itbisAplicado = taxInclusive ? 0 : itbis;
-  const propina = (deliveryType === 'local' && includePropina) ? subtotal * 0.10 : 0;
+  const propinaInfo = calcMandatoryTip(subtotal, businessInfo, deliveryType);
+  const propina = propinaInfo.monto;
   const costoExpressDelNegocio = businessInfo?.expressPerKm || 30;
   const costPerKm = businessInfo?.deliveryCostPerKm || 50;
 
@@ -478,6 +479,10 @@ export function useCheckout({ navigation, route }) {
         Metodo: paymentType,
         Usuario: email || 'App User',
         total: finalTotal,
+        Propina_Monto: propina,
+        Propina_Pct: propinaInfo.pct,
+        Propina_Para: deliveryType === 'delivery' ? (rider?.id_delivery || '') : (waiterActiveSession ? (userId || email || '') : ''),
+        ID_Mesero: waiterActiveSession ? (userId || email || '') : '',
         Ref_Pago: voucherImage ? 'Voucher adjunto' : ''
       };
 
@@ -590,6 +595,10 @@ export function useCheckout({ navigation, route }) {
             Metodo: paymentType,
             Pagado: isCashF ? numericAmountReceived : 0,
             Devuelta: isCashF ? devuelta : 0,
+            Propina_Monto: propina,
+            Propina_Pct: propinaInfo.pct,
+            Propina_Para: deliveryType === 'delivery' ? (selectedRider?.id_delivery || '') : (waiterActiveSession ? (userId || email || '') : ''),
+            ID_Mesero: waiterActiveSession ? (userId || email || '') : '',
             Ref_Pago: paymentReference || (voucherImage ? 'Voucher adjunto' : ''),
             Notas: orderNote || '',
           });
@@ -669,6 +678,10 @@ export function useCheckout({ navigation, route }) {
         metodo: paymentType,
         Pagado: (paymentType.toLowerCase().includes('efectivo') || paymentType === 'cash') ? numericAmountReceived : 0,
         Devuelta: (paymentType.toLowerCase().includes('efectivo') || paymentType === 'cash') ? devuelta : 0,
+        Propina_Monto: propina,
+        Propina_Pct: propinaInfo.pct,
+        Propina_Para: deliveryType === 'delivery' ? (selectedRider?.id_delivery || '') : (waiterActiveSession ? (userId || email || '') : ''),
+        ID_Mesero: waiterActiveSession ? (userId || email || '') : '',
         Ref_Pago: voucherImage ? 'Voucher adjunto' : ''
       };
 
@@ -884,7 +897,7 @@ export function useCheckout({ navigation, route }) {
     deadlineTimerRef, tickTimerRef, pollTimerRef,
     selectedRiderRef, currentOrderIdRef, pulseAnim, orderCreatedAtRef,
     // Computed
-    totalDiscount, subtotal, itbis, taxInclusive, propina,
+    totalDiscount, subtotal, itbis, taxInclusive, propina, tipPct: propinaInfo.pct,
     costoExpressDelNegocio, costPerKm,
     costoEnvioCalculado, finalTotal,
     currentRate, numericAmountReceived, convertedAmountReceived,

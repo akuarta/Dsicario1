@@ -14,7 +14,11 @@ import { FontAwesome5 } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useThemeMode } from '../contexts/ThemeContext';
 import { getThemeColors, spacing, shadows } from '../theme/theme';
-import { fetchAllUsers, fetchKitchenOrders, fetchAlmacen } from '../utils/api';
+import { fetchAllUsers, fetchKitchenOrders, fetchAlmacen, saveUser, formatPrice } from '../utils/api';
+import { gasPost, fetchSheetRows } from '../utils/apiCore';
+import { showAlert } from '../utils/showAlert';
+import AppButton from '../components/ui/AppButton';
+import ButtonRow from '../components/ui/ButtonRow';
 import { useUser } from '../contexts/UserContext';
 import { useCart } from '../contexts/AppContext';
 import AccessDeniedScreen from '../components/AccessDeniedScreen';
@@ -123,6 +127,7 @@ const OwnerHomeScreen = ({ navigation }) => {
   const [rawUsers, setRawUsers] = useState([]);
   const [orders, setOrders] = useState([]);
   const [almacen, setAlmacen] = useState([]);
+  const [solicitudes, setSolicitudes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [expanded, setExpanded] = useState({});
@@ -132,10 +137,11 @@ const OwnerHomeScreen = ({ navigation }) => {
   const loadData = useCallback(async (silent = false) => {
     if (!silent) setRefreshing(true);
     try {
-      const [users, ords, alma] = await Promise.all([fetchAllUsers(), fetchKitchenOrders(), fetchAlmacen()]);
+      const [users, ords, alma, sols] = await Promise.all([fetchAllUsers(), fetchKitchenOrders(), fetchAlmacen(), fetchSheetRows('Solicitudes').catch(() => [])]);
       setRawUsers(Array.isArray(users) ? users : []);
       setOrders(Array.isArray(ords) ? ords : []);
       setAlmacen(Array.isArray(alma) ? alma : []);
+      setSolicitudes(Array.isArray(sols) ? sols : []);
     } catch (e) {
       console.warn('[OwnerHome] carga sin respuesta (se mantiene lo ultimo):', e?.message || e);
     } finally {
@@ -177,9 +183,11 @@ const OwnerHomeScreen = ({ navigation }) => {
       const typeId = normId(u.ID_UserType || u.UserTypeId || u.id_usertype || '');
       const key = email || uid || `${normId(u.NombreUser || u.nombreuser || u.username || 'x')}|${kind}`;
       const online = parseOnline(u['Online?'] ?? u.online ?? u.Online);
+      const propinaPref = String(u['Propina_Pref'] || u.propinaPref || 'individual').trim().toLowerCase() === 'generalizada' ? 'generalizada' : 'individual';
       const prev = byKey.get(key);
       if (prev) {
         prev.online = prev.online || online;
+        if (propinaPref === 'generalizada') prev.propinaPref = 'generalizada';
         continue;
       }
       byKey.set(key, {
@@ -190,6 +198,7 @@ const OwnerHomeScreen = ({ navigation }) => {
         email,
         ids: new Set([email, uid, typeId].filter(Boolean)),
         online,
+        propinaPref,
       });
     }
 
@@ -215,10 +224,15 @@ const OwnerHomeScreen = ({ navigation }) => {
         .sort((a, b) => (a.date?.getTime() || 0) - (b.date?.getTime() || 0));
       const today = mine.filter((o) => isToday(parseOrderDate(o)));
       const oldestMs = current.length && current[0].date ? nowTick - current[0].date.getTime() : null;
+      const propinaHoyOwn = mine
+        .filter((o) => isToday(parseOrderDate(o)) && o.propinaPara && emp.ids.has(normId(o.propinaPara)))
+        .reduce((s, o) => s + (o.propinaMonto || 0), 0);
       return {
         ...emp,
         current,
         todayCount: today.length,
+        propinaHoy: propinaHoyOwn,
+        propinaHoyOwn,
         recentToday: today.slice(-3).reverse(),
         oldestMs,
         slow: oldestMs != null && oldestMs > 15 * 60000,
@@ -230,6 +244,19 @@ const OwnerHomeScreen = ({ navigation }) => {
       (b.current.length - a.current.length) ||
       String(a.name).localeCompare(String(b.name))
     );
+
+    // Pozo de propina generalizada: lo de hoy de los que eligieron
+    // generalizada se reparte en partes iguales entre ellos.
+    const pooled = list.filter((e) => (e.kind === 'mesero' || e.kind === 'rider') && e.propinaPref === 'generalizada');
+    if (pooled.length > 0) {
+      const pooledIds = new Set();
+      pooled.forEach((e) => e.ids.forEach((id) => pooledIds.add(id)));
+      const poolTotal = formal
+        .filter((o) => isToday(parseOrderDate(o)) && o.propinaPara && pooledIds.has(normId(o.propinaPara)))
+        .reduce((s, o) => s + (o.propinaMonto || 0), 0);
+      const share = poolTotal / pooled.length;
+      pooled.forEach((e) => { e.propinaHoy = share; });
+    }
     return list;
   }, [rawUsers, orders, nowTick]);
 
@@ -377,6 +404,58 @@ const OwnerHomeScreen = ({ navigation }) => {
     bigCount: { fontSize: 18, fontWeight: '900', color: colors.text.primary, marginTop: 6 },
   }), [colors]);
 
+  const pendingSolicitudes = solicitudes.filter((s) => String(s.Estado || s.estado || '').toLowerCase() === 'pendiente');
+
+  const handleApproveSolicitud = async (sol) => {
+    try {
+      const solEmail = normId(sol.Email || sol.email);
+      const rawUser = (rawUsers || []).find((u) => normId(u.EmailUser || u.emailuser || u.Email || u.email) === solEmail);
+      const dept = String(sol.Departamento || sol.departamento || 'Mesero');
+      const userToSave = {
+        ...(rawUser || {}),
+        NombreUser: sol.Nombre || rawUser?.NombreUser || rawUser?.nombreuser || 'Usuario',
+        nombreuser: sol.Nombre || rawUser?.nombreuser || rawUser?.NombreUser || 'Usuario',
+        EmailUser: sol.Email || sol.email,
+        emailuser: sol.Email || sol.email,
+        Rol: dept,
+        rol: dept,
+        UserType: dept,
+        usertype: dept,
+        'Activo': true,
+        'activo?': true,
+        'empleado?': true,
+        'Propina_Pref': sol.Propina_Pref || 'individual',
+        ID_User: rawUser?.ID_User || rawUser?.id_user || rawUser?.id || '',
+        id_user: rawUser?.id_user || rawUser?.ID_User || rawUser?.id || '',
+      };
+      await saveUser(userToSave);
+      await gasPost({
+        action: 'UPSERT',
+        sheet: 'Solicitudes',
+        idField: 'ID_Solicitud',
+        data: { 'ID_Solicitud': sol.ID_Solicitud || sol.id, 'Estado': 'Aprobada' },
+      });
+      showAlert(txt.ownerHomeSolApprovedTitle || '✅ Solicitud aprobada', `${sol.Nombre || ''} ahora es ${dept}.`);
+      loadData(true);
+    } catch (e) {
+      showAlert(txt.ownerHomeSolError || 'Error', txt.ownerHomeSolApproveError || 'No se pudo aprobar la solicitud.');
+    }
+  };
+
+  const handleRejectSolicitud = async (sol) => {
+    try {
+      await gasPost({
+        action: 'UPSERT',
+        sheet: 'Solicitudes',
+        idField: 'ID_Solicitud',
+        data: { 'ID_Solicitud': sol.ID_Solicitud || sol.id, 'Estado': 'Rechazada' },
+      });
+      loadData(true);
+    } catch (e) {
+      showAlert(txt.ownerHomeSolError || 'Error', txt.ownerHomeSolRejectError || 'No se pudo rechazar la solicitud.');
+    }
+  };
+
   const idleLabel = (emp) => {
     if (!emp.online) return txt.ownerHomeOffline || 'Desconectado';
     if (emp.kind === 'rider') return txt.ownerHomeIdleRider || 'Disponible para ruta';
@@ -432,6 +511,11 @@ const OwnerHomeScreen = ({ navigation }) => {
           <View style={styles.metricsRow}>
             <Text style={styles.metricText}>{`${txt.ownerHomeToday || 'Hoy'}: ${emp.todayCount}`}</Text>
             <Text style={styles.metricText}>{`${txt.ownerHomeInProgress || 'En curso'}: ${emp.current.length}`}</Text>
+            {(emp.kind === 'mesero' || emp.kind === 'rider') ? (
+              <Text style={styles.metricText}>
+                {`${txt.ownerHomeTipToday || 'Propina hoy'}: ${formatPrice(emp.propinaHoy || 0)}${emp.propinaPref === 'generalizada' ? ` (${txt.ownerHomeTipPooled || 'generalizada'})` : ''}`}
+              </Text>
+            ) : null}
             {emp.oldestMs != null ? (
               <Text style={[styles.metricText, emp.slow && styles.taskSlow]}>
                 {`${txt.ownerHomeOldest || 'Más antiguo'}: ${formatElapsed(emp.oldestMs)}`}
@@ -483,6 +567,29 @@ const OwnerHomeScreen = ({ navigation }) => {
           <Text key={p.nombre} style={styles.sectionLine}>{`${idx + 1}. ${p.nombre} ×${p.qty}`}</Text>
         )) : <Text style={styles.okLine}>{txt.ownerHomeNoSalesToday || 'Sin ventas hoy todavía.'}</Text>}
       </View>
+
+      {pendingSolicitudes.length > 0 ? (
+        <View style={styles.sectionCard}>
+          <View style={styles.sectionHeaderRow}>
+            <FontAwesome5 name="user-plus" size={16} color={colors.primary} />
+            <Text style={styles.sectionTitle}>{`${txt.ownerHomeSolicitudes || 'Solicitudes para unirse'} (${pendingSolicitudes.length})`}</Text>
+          </View>
+          {pendingSolicitudes.map((sol) => (
+            <View key={sol.ID_Solicitud || sol.id} style={{ marginTop: 10 }}>
+              <Text style={styles.sectionLine}>
+                {`• ${sol.Nombre || ''} — ${sol.Departamento || ''} · ${String(sol.Propina_Pref || 'individual') === 'generalizada' ? (txt.ownerHomeTipPooled || 'generalizada') : (txt.ownerHomeTipIndividual || 'individual')}`}
+              </Text>
+              {sol.Email ? <Text style={styles.sectionLine}>{sol.Email}</Text> : null}
+              {sol.Telefono ? <Text style={styles.sectionLine}>{sol.Telefono}</Text> : null}
+              {sol.Mensaje ? <Text style={styles.sectionLine}>{sol.Mensaje}</Text> : null}
+              <ButtonRow>
+                <AppButton size="sm" variant="success" icon="check" title={txt.ownerHomeApprove || 'Aprobar'} onPress={() => handleApproveSolicitud(sol)} />
+                <AppButton size="sm" variant="error" icon="times" title={txt.ownerHomeReject || 'Rechazar'} onPress={() => handleRejectSolicitud(sol)} />
+              </ButtonRow>
+            </View>
+          ))}
+        </View>
+      ) : null}
 
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeaderRow}>

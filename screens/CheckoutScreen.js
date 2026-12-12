@@ -64,7 +64,7 @@ const CheckoutScreen = ({ navigation, route }) => {
     cancelInput, setCancelInput,
     isCancellingOrder, orderCancelledByClient,
     selectedRiderRef, currentOrderIdRef, pulseAnim, orderCreatedAtRef,
-    totalDiscount, subtotal, itbis, taxInclusive, propina,
+    totalDiscount, subtotal, itbis, taxInclusive, propina, tipPct,
     costoExpressDelNegocio, costPerKm,
     costoEnvioCalculado, finalTotal,
     currentRate, numericAmountReceived,
@@ -544,7 +544,7 @@ const CheckoutScreen = ({ navigation, route }) => {
                 <Text style={styles.taxValue}>{formatPrice(itbis)}</Text>
               </View>
             )}
-            {propina > 0 && <View style={styles.taxRow}><Text style={styles.taxLabel}>Propina (10%)</Text><Text style={styles.taxValue}>{formatPrice(propina)}</Text></View>}
+            {propina > 0 && <View style={styles.taxRow}><Text style={styles.taxLabel}>{`Propina (${tipPct || 10}%)`}</Text><Text style={styles.taxValue}>{formatPrice(propina)}</Text></View>}
             {costoEnvioCalculado > 0 && <View style={styles.taxRow}><Text style={styles.taxLabel}>Costo de Envío {isExpressEnvio ? '(Express)' : ''}</Text><Text style={styles.taxValue}>{formatPrice(costoEnvioCalculado)}</Text></View>}
             <View style={styles.totalRow}><Text style={styles.totalLabel}>TOTAL</Text><Text style={styles.totalAmount}>{formatPrice(finalTotal)}</Text></View>
           </View>

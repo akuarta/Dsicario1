@@ -89,6 +89,8 @@ export const mapOrderData = (order, itemsMap = {}) => {
     Cliente: getRobustProp(order, 'Cliente') || getRobustProp(order, 'NombreUser') || 'Desconocido',
     TipoPago: getRobustProp(order, 'Metodo') || getRobustProp(order, 'metodo') || '',
     inventarioDescontado: getRobustProp(order, 'Inventario_Descontado') || '',
+    propinaMonto: parseFloat(getRobustProp(order, 'Propina_Monto')) || 0,
+    propinaPara: String(getRobustProp(order, 'Propina_Para') || '').trim().toLowerCase(),
   };
 };
 
@@ -1554,6 +1556,10 @@ export const saveOrder = async (orderData) => {
         'Pagado': orderData.Pagado !== undefined ? orderData.Pagado : '',
         'Devuelta': orderData.Devuelta !== undefined ? orderData.Devuelta : '',
         'Ref_Pago': orderData.Ref_Pago || orderData.ref_pago || '',
+        'Propina_Monto': orderData.Propina_Monto ?? '',
+        'Propina_Pct': orderData.Propina_Pct ?? '',
+        'Propina_Para': orderData.Propina_Para || '',
+        'ID_Mesero': orderData.id_mesero || orderData.ID_Mesero || '',
         'Delivery?': (orderData['Delivery?'] === true || orderData.tipo === 'delivery' || orderData.Tipo === 'Domicilio' || orderData.Tipo === 'Delivery') ? 'TRUE' : 'FALSE',
         'Tipo': orderData.tipo || orderData.Tipo || 'Local',
         'Envio': orderData.Envio || orderData.costoEnvio || 0,

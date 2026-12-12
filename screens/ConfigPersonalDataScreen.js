@@ -467,6 +467,15 @@ const ConfigPersonalDataScreen = () => {
           </View>
         )}
 
+        {!isAdmin && role?.toLowerCase() === 'cliente' && (
+          <TouchableOpacity
+            style={[styles.saveBtn, { backgroundColor: '#22C55E', marginBottom: 12 }]}
+            onPress={() => navigation.navigate('Únete')}
+          >
+            <Text style={styles.saveBtnText}>Únete al equipo</Text>
+          </TouchableOpacity>
+        )}
+
         <TouchableOpacity 
           style={[styles.saveBtn, { opacity: isSaving ? 0.7 : 1 }]} 
           onPress={savePersonalData}
