@@ -76,8 +76,8 @@ export const CustomHeader = ({
           shadowRadius: 12,
           elevation: transparent ? 0 : 8,
           marginTop: 0,
-          paddingTop: Platform.OS === 'web' ? 0 : topInset,
-          ...(overlay && Platform.OS !== 'web'
+          paddingTop: topInset,
+          ...(overlay
             ? { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 50 }
             : {}),
           overflow: Platform.OS === 'ios' ? 'hidden' : 'visible',

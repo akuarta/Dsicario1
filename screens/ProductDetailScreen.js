@@ -27,6 +27,7 @@ import ProductBadges from '../components/ProductBadges';
 import { CustomHeader } from '../components/CustomHeader';
 import GlassPanel from '../components/GlassPanel';
 import { useThemeMode } from '../contexts/ThemeContext';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFavorites } from '../contexts/FavoritesContext';
 import { useTutorial } from '../contexts/TutorialContext';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
@@ -65,6 +66,7 @@ const SimpleRating = ({ defaultRating = 5, onFinishRating, isDisabled = false, s
 
 const ProductDetailScreen = ({ navigation, route }) => {
   const { darkMode } = useThemeMode();
+  const topInset = useSafeAreaInsets().top || 0;
   const colors = getThemeColors(darkMode);
   const { product, isPreOrder } = route.params;
   const { cart, addToCart, updateCartItemQuantity, businessInfo, isWaiterMode, waiterActiveSession } = useCart();
@@ -180,8 +182,8 @@ const ProductDetailScreen = ({ navigation, route }) => {
     reviewDate: { fontSize: 10, color: colors.text.disabled, marginTop: 5 },
     favoriteBtn: {
       position: 'absolute',
-      // Debajo del header flotante (inset + fila).
-      top: Platform.OS === 'web' ? 20 : 130,
+      // Debajo del header flotante (inset + fila + aire), igual en web y movil.
+      top: topInset + 54,
       right: 20,
       width: 45,
       height: 45,
@@ -196,7 +198,7 @@ const ProductDetailScreen = ({ navigation, route }) => {
       elevation: 5,
       zIndex: 10
     }
-  }), [colors, darkMode]);
+  }), [colors, darkMode, topInset]);
 
   const suggestedProducts = useMemo(() => {
     if (!products) return [];

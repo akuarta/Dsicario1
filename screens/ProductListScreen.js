@@ -650,40 +650,24 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
     homeLogoSection: {
       // header_black.png (2172x724, fondo transparente): va directo sobre el
       // rojo, a sangre y sin ampliar de más. Sin cajas ni franjas.
+      // Igual en web y movil (mismo header en ambas plataformas).
       alignItems: 'center',
       justifyContent: 'center',
-      ...Platform.select({
-        web: {
-          backgroundColor: '#FFFFFF',
-          paddingVertical: 12,
-          marginHorizontal: 24,
-          marginTop: 8,
-          borderRadius: 20,
-        },
-        default: {
-          backgroundColor: 'transparent',
-          paddingVertical: 6,
-          marginHorizontal: 0,
-          marginTop: 0,
-          borderRadius: 0,
-        },
-      }),
+      backgroundColor: 'transparent',
+      paddingVertical: 6,
+      marginHorizontal: 0,
+      marginTop: 0,
+      borderRadius: 0,
     },
     homeLogoBadge: {
-      ...Platform.select({
-        web: { height: 64 },
-        default: { height: 76 },
-      }),
+      height: 76,
       aspectRatio: 2172 / 724,
       justifyContent: 'center',
       alignItems: 'center',
       overflow: 'hidden',
     },
     homeLogo: {
-      ...Platform.select({
-        web: { height: 64 },
-        default: { height: 76 },
-      }),
+      height: 76,
       aspectRatio: 2172 / 724,
     },
     chipsWrapper: {

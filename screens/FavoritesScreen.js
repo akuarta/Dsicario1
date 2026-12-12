@@ -23,7 +23,7 @@ const FavoritesScreen = ({ navigation }) => {
   const colors = getThemeColors(darkMode);
   const globalStyles = useGlobalStyles(colors);
   const insets = useSafeAreaInsets();
-  const topBleed = Platform.OS === 'web' ? 0 : (insets.top || 0);
+  const topBleed = insets.top || 0;
   const { favorites, removeFromFavorites, clearFavorites } = useFavorites();
   const { registerTarget: registerTourTarget, unregisterTarget: unregisterTourTarget } = useTutorial();
   const tourFavoritesRef = useRef(null);

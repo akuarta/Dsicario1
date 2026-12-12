@@ -35,7 +35,7 @@ const OrderCenterScreen = ({ navigation }) => {
   const { darkMode } = useThemeMode();
   const colors = getThemeColors(darkMode);
   const insets = useSafeAreaInsets();
-  const topBleed = Platform.OS === 'web' ? 0 : (insets.top || 0);
+  const topBleed = insets.top || 0;
   
   const { kitchenOrders: orders, isSyncing, syncAllData, setKitchenOrders: setOrders } = useDataSync();
   const { businessInfo } = useCart();
