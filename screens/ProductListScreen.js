@@ -104,6 +104,7 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
   const tourProductRef = useRef(null);
   const tourExploreRef = useRef(null);
   const tourStartedRef = useRef(false);
+  const tourSearchClearRef = useRef(null);
   const [selectedFilter, setSelectedFilter] = useState('all');
   const [showFilters, setShowFilters] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -184,6 +185,20 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
   const clearSearch = useCallback(() => {
     setSearchTerm('');
   }, []);
+
+  // Buscador del tour: avisar cada tecla; al terminar de escribir el
+  // producto de ejemplo, limpiar tras una pausa para seguir el recorrido
+  // con el catalogo completo (sin busqueda activa).
+  const handleTourSearchChange = useCallback((value) => {
+    setSearchTerm(value);
+    notifyInteraction('search', value);
+    const demo = (Array.isArray(products) ? products.find((p) => !p.agotado) : null) || products?.[0];
+    const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (demo?.nombre && norm(value) && norm(value) === norm(demo.nombre)) {
+      if (tourSearchClearRef.current) clearTimeout(tourSearchClearRef.current);
+      tourSearchClearRef.current = setTimeout(() => setSearchTerm(''), 700);
+    }
+  }, [products, notifyInteraction]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -331,8 +346,9 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
           {
             target: 'inicio-buscar',
             interact: true,
+            expect: demoProduct?.nombre,
             title: txt.tourSearchTitle || 'Busca tu antojo',
-            body: txt.tourSearchBody || 'Toca aqui y escribe el nombre del plato o producto. Tambien puedes revisar todo el catalogo desde Explorar.',
+            body: txt.tourSearchBody || `Toca aqui y escribe "${demoProduct?.nombre || 'el producto'}". Cuando termines de escribirlo, seguimos.`,
           },
           {
             target: 'inicio-filtros',
@@ -939,7 +955,7 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
           <View ref={tourSearchRef} collapsable={false} style={{ marginTop: 2, zIndex: 1 }}>
             <SearchBar
               value={searchTerm}
-              onChangeText={(value) => { setSearchTerm(value); if (value) notifyInteraction(); }}
+              onChangeText={handleTourSearchChange}
               onClear={clearSearch}
               showFilterButton={true}
               onFilterPress={() => { setShowFilters(prev => !prev); notifyInteraction(); }}
@@ -1133,11 +1149,12 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
       <View ref={tourExploreRef} collapsable={false} style={styles.headerContainer}>
         <SearchBar
           value={searchTerm}
-          onChangeText={(value) => { setSearchTerm(value); if (value) notifyInteraction(); }}
+          onChangeText={handleTourSearchChange}
           onClear={clearSearch}
           onFilterPress={() => { setShowFilters(prev => !prev); notifyInteraction(); }}
           onMenuPress={() => navigation.openDrawer()}
           placeholder="Buscar en DSicario..."
+          filterRef={tourFilterRef}
           filterActive={showFilters}
         />
         {isBusinessClosedNow && (

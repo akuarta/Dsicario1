@@ -19,6 +19,13 @@ import { getThemeColors, shadows } from '../theme/theme';
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
 
+const normalizeTourText = (s) => String(s || '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .trim()
+  .toLowerCase()
+  .replace(/\s+/g, ' ');
+
 /**
  * Overlay del tour: oscurece la app y deja un hueco sobre el control real
  * (medido en vivo). Alrededor dibuja ondas tipo radar/spotlight (varias
@@ -28,7 +35,7 @@ const AnimatedRect = Animated.createAnimatedComponent(Rect);
 const GuidedTour = () => {
   const {
     active, steps, index, skipFromIndex,
-    next, prev, stopTour, completeTour, measureTarget, runAction, interactionSeq,
+    next, prev, stopTour, completeTour, measureTarget, runAction, interaction,
   } = useTutorial();
   const {
     businessInfo, cart = [], addToCart, removeFromCart, updateCartItemQuantity,
@@ -196,17 +203,24 @@ const GuidedTour = () => {
   // cuente dos veces seguidas.
   const handledSeqRef = useRef(0);
   useEffect(() => {
-    handledSeqRef.current = interactionSeq;
+    handledSeqRef.current = interaction?.seq || 0;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index]);
 
   useEffect(() => {
     if (!active || !step?.interact) return;
-    if (interactionSeq > 0 && interactionSeq !== handledSeqRef.current) {
-      handledSeqRef.current = interactionSeq;
-      next();
+    if (!interaction || interaction.seq === 0 || interaction.seq === handledSeqRef.current) return;
+    if (step.expect) {
+      const expected = normalizeTourText(step.expect);
+      const typed = normalizeTourText(interaction.value);
+      const matched = interaction.type === 'search'
+        && typed.length >= 3
+        && (typed === expected || typed.includes(expected));
+      if (!matched) return;
     }
-  }, [interactionSeq, active, step, next]);
+    handledSeqRef.current = interaction.seq;
+    next();
+  }, [interaction, active, step, next]);
 
   const txt = businessInfo?.texts || {};
 

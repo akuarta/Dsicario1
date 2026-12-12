@@ -393,13 +393,17 @@ Implementación:
   mecanismo que Gestión — `evalBusinessOpen`: sin manual manda el
   horario del servidor; encender guarda apertura manual en el servidor
   (abre ya, hasta volver a apagar) y apagar guarda cierre manual;
-  ambos solo tras éxito de `saveBusinessInfo`. **Nunca se muestra al
-  cliente**: solo lo ven el Owner (siempre) y el personal fuera del
-  modo cliente; el tour lo alumbra solo cuando el switch es visible.
+  ambos solo tras éxito de `saveBusinessInfo`. **Solo el Owner lo ve y
+  lo opera** (nadie más: ni cliente, ni personal): exige sesión
+  autenticada del Owner cuyo correo coincide con el perfil cargado
+  (fail-closed ante cualquier cuenta sin rol o cambio de cuenta en el
+  mismo teléfono); el tour lo alumbra solo cuando el switch es visible.
 - **Tour interactivo**: los pasos clave se completan tocando el control
   real (el hueco deja pasar el toque; fuera del hueco el overlay
-  bloquea). Al terminar/saltar se restaura el carrito previo al tour.
-  El switch de abierto/cerrado es excepción: se alumbra sin pulsarlo.
+  bloquea). En el buscador el paso avanza solo al **terminar de escribir
+  el producto indicado** por el tour. Al terminar/saltar se restaura el
+  carrito previo al tour. El switch de abierto/cerrado es excepción:
+  se alumbra sin pulsarlo.
 - **Guía anti-bloqueo**: el overlay valida que el control medido esté
   dentro de la ventana; si no aparece, salta el paso y al salir el tour
   siempre vuelve a Inicio (nunca deja la pantalla oscura sin tarjeta).

@@ -18,7 +18,7 @@ import { evalBusinessOpen } from '../utils/apiCore';
 const ProfileDrawerContent = (props) => {
   const { darkMode } = useThemeMode();
   const { colors } = useTheme();
-  const { signOut } = useAuth();
+  const { signOut, user: authUser } = useAuth();
   const { username, email, role, isClientMode, setIsClientMode, userId, userTypeId, firebaseUid } = useUser();
   const { clearCart, getTotalItems, activeStaffMode, setActiveStaffMode, businessInfo, updateBusinessInfo } = useCart();
   const totalItems = getTotalItems();
@@ -53,11 +53,18 @@ const ProfileDrawerContent = (props) => {
   // Abierto/cerrado del local (debajo del ID): MISMO mecanismo que el
   // switch de Gestion, guardado en el servidor tras exito. Apagar =
   // cerrado ya; encender = abierto ya (apertura manual). Sin tocarlo,
-  // manda el horario del servidor. Opera el Owner siempre y el personal
-  // fuera del modo cliente; el cliente solo ve el estado calculado.
+  // manda el horario del servidor. Solo el Owner puede verlo y operarlo
+  // en el drawer; ningun otro rol lo ve aqui.
   const [isSavingOpen, setIsSavingOpen] = useState(false);
   const isOpenNow = evalBusinessOpen(businessInfo);
-  const canShowOpenSwitch = isOwner || (isStaff && !isClientMode);
+  const ownerEmailNorm = String(CONFIG.OWNER_EMAIL || '').trim().toLowerCase();
+  const authEmailNorm = String(authUser?.email || '').trim().toLowerCase();
+  const profileEmailNorm = String(email || '').trim().toLowerCase();
+  const isAuthOwner = !!authEmailNorm && authEmailNorm === ownerEmailNorm;
+  // SOLO EL OWNER (nadie mas: ni cliente, ni personal, ni cuenta sin rol):
+  // exige sesion autenticada del Owner cuyo correo coincida con el
+  // perfil cargado (fail-closed en cualquier ventana de sincronizacion).
+  const canShowOpenSwitch = !!authUser && isAuthOwner && authEmailNorm === profileEmailNorm;
   const canToggleOpen = canShowOpenSwitch && !isSavingOpen;
 
   const handleToggleOpen = async (newValue) => {
@@ -344,8 +351,7 @@ const ProfileDrawerContent = (props) => {
 
           {/* Abierto/Cerrado del local: estado calculado por horario del
               servidor; el switch solo opera el cierre manual (staff). */}
-          {/* Abierto/Cerrado del local: NUNCA visible para el cliente.
-              Solo Owner (siempre) y personal fuera del modo cliente lo ven. */}
+          {/* Abierto/Cerrado del local: SOLO el Owner lo ve y lo opera. */}
           {canShowOpenSwitch ? (
           <View
             ref={tourOpenRef}
