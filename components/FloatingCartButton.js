@@ -1,16 +1,24 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { TouchableOpacity, Text, StyleSheet, View } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useNavigation, useNavigationState } from '@react-navigation/native';
 import { useCart } from '../contexts/AppContext';
 import { getThemeColors, shadows } from '../theme/theme';
 import { useThemeMode } from '../contexts/ThemeContext';
+import { useTutorial } from '../contexts/TutorialContext';
 
 const FloatingCartButton = () => {
   const { darkMode } = useThemeMode();
   const colors = getThemeColors(darkMode);
   const navigation = useNavigation();
   const { getTotalItems } = useCart();
+  const { registerTarget, unregisterTarget } = useTutorial();
+  const cartBtnRef = useRef(null);
+
+  useEffect(() => {
+    registerTarget('inicio-carrito', cartBtnRef);
+    return () => unregisterTarget('inicio-carrito');
+  }, [registerTarget, unregisterTarget]);
   
   // Obtener el nombre de la ruta actual para ocultar el botón si es necesario
   const routeName = useNavigationState(state => {
@@ -40,6 +48,7 @@ const FloatingCartButton = () => {
       pointerEvents="box-none"
     >
       <TouchableOpacity 
+        ref={cartBtnRef}
         style={[
           styles.container, 
           { 

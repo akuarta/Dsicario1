@@ -29,6 +29,7 @@ const SearchBar = memo(({
   showFilterButton = true,
   showMenuButton = true,
   filterActive = false,
+  filterRef,
 }) => {
   const { darkMode } = useThemeMode();
   const colors = getThemeColors(darkMode);
@@ -123,6 +124,7 @@ const SearchBar = memo(({
           <>
             <View style={styles.divider} />
             <TouchableOpacity 
+              ref={filterRef}
               onPress={onFilterPress} 
               style={[
                 styles.filterButton, 

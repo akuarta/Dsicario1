@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Platform, Text, View, Image } from 'react-native';
+import React, { useEffect } from 'react';
+import { Platform, Text } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 // ✅ Importar logger al inicio para monkey-patch console.log
 // antes de cualquier otro módulo, para capturar todos los logs.
@@ -14,13 +14,13 @@ import { UserProvider } from './contexts/UserContext';
 import { ThemeProvider, useThemeMode } from './contexts/ThemeContext';
 import { AuthProvider } from './contexts/AuthContext';
 import { FavoritesProvider } from './contexts/FavoritesContext';
-import { getThemeColors } from './theme/theme';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useKeepAwake } from 'expo-keep-awake';
 import RiderProposalOverlay from './components/RiderProposalOverlay';
-import CuttingKnifeLoader from './components/ui/CuttingKnifeLoader';
 import BrowserNotificationBanner from './components/BrowserNotificationBanner';
-import OnboardingTutorial, { hasSeenOnboarding } from './components/OnboardingTutorial';
+import { TutorialProvider } from './contexts/TutorialContext';
+import GuidedTour from './components/GuidedTour';
+import { detectInstallKind } from './utils/tutorialStorage';
 
 // Reanimated 3 Web fix
 if (Platform.OS === 'web') {
@@ -53,34 +53,14 @@ const AppContent = () => {
   // Pantalla siempre encendida mientras la app esté abierta (repartos).
   useKeepAwake();
   const { darkMode } = useThemeMode();
-  const colors = getThemeColors(darkMode);
-  const [showOnboarding, setShowOnboarding] = useState(null);
 
+  // Detectar si es instalación nueva, reinstalación con datos restaurados
+  // o actualización. Se hace antes del login para no confundir un cliente
+  // nuevo con uno que ya tenía sesión guardada.
   useEffect(() => {
-    hasSeenOnboarding().then(seen => setShowOnboarding(!seen));
+    detectInstallKind();
   }, []);
 
-  // Mientras se lee el onboarding NO devolver pantalla vacía (blanco):
-  // mostrar el mismo splash oscuro/logo del arranque nativo.
-  if (showOnboarding === null) {
-    return (
-      <View style={{ flex: 1, backgroundColor: darkMode ? '#0D0D0D' : '#F8F8F8', justifyContent: 'center', alignItems: 'center' }}>
-        <Image source={require('./assets/app-logo.jpg')} style={{ width: 160, height: 160 }} resizeMode="contain" />
-        <View style={{ marginTop: 20 }}>
-          <CuttingKnifeLoader size={44} />
-        </View>
-      </View>
-    );
-  }
-
-  if (showOnboarding) {
-    return (
-      <SafeAreaProvider>
-        <OnboardingTutorial onComplete={() => setShowOnboarding(false)} />
-      </SafeAreaProvider>
-    );
-  }
-  
   return (
     <SafeAreaProvider>
       <AuthProvider>
@@ -90,14 +70,17 @@ const AppContent = () => {
               <ProductsProvider>
                 <CartProvider>
                   <OrderProvider>
-                    {/* Barra translúcida global: cada header sube hasta el borde
-                        superior con su propio fondo (CustomHeader, Inicio,
-                        Rider). Iconos blancos: todos los headers son oscuros
-                        (rojo/cristal) en la zona superior. */}
-                    <StatusBar style={darkMode ? "light" : "dark"} translucent backgroundColor="transparent" />
-                    <AppNavigator />
-                    <RiderProposalOverlay />
-                    <BrowserNotificationBanner />
+                    <TutorialProvider>
+                      {/* Barra translúcida global: cada header sube hasta el borde
+                          superior con su propio fondo (CustomHeader, Inicio,
+                          Rider). Iconos blancos: todos los headers son oscuros
+                          (rojo/cristal) en la zona superior. */}
+                      <StatusBar style={darkMode ? "light" : "dark"} translucent backgroundColor="transparent" />
+                      <AppNavigator />
+                      <RiderProposalOverlay />
+                      <BrowserNotificationBanner />
+                      <GuidedTour />
+                    </TutorialProvider>
                   </OrderProvider>
                 </CartProvider>
               </ProductsProvider>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import { useTheme } from '../contexts/ThemeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -6,12 +6,20 @@ import { BlurView } from 'expo-blur';
 import { useDataSync } from '../contexts/AppContext';
 import { useUser } from '../contexts/UserContext';
 import { countUnseenNewOrders, isMineOrder, loadSeenOrderIds } from '../utils/ordersBadge';
+import { useTutorial } from '../contexts/TutorialContext';
 
 // Solo mostramos los tabs que tengan un tabBarIcon definido
 export function CustomTabBar({ state, descriptors, navigation }) {
   const insets = useSafeAreaInsets();
   const { colors, darkMode } = useTheme();
   const isDark = darkMode;
+  const { registerTarget, unregisterTarget } = useTutorial();
+  const barRef = useRef(null);
+
+  useEffect(() => {
+    registerTarget('inicio-tabs', barRef);
+    return () => unregisterTarget('inicio-tabs');
+  }, [registerTarget, unregisterTarget]);
 
   // Contador de pedidos nuevos (tipo WhatsApp) en el tab PEDIDOS:
   // ordenes nuevas no vistas; se limpia al abrir el Centro de Pedidos.
@@ -137,6 +145,7 @@ export function CustomTabBar({ state, descriptors, navigation }) {
   if (Platform.OS === 'ios') {
     return (
       <BlurView
+        ref={barRef}
         intensity={isDark ? 55 : 65}
         tint={isDark ? 'dark' : 'light'}
         style={[
@@ -152,6 +161,7 @@ export function CustomTabBar({ state, descriptors, navigation }) {
   // Android / Web → semi-transparente + backdrop-filter (web moderno)
   return (
     <View
+      ref={barRef}
       style={[
         styles.container,
         {

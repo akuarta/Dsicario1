@@ -38,6 +38,15 @@ import { useAuth } from '../contexts/AuthContext';
 import { useFavorites } from '../contexts/FavoritesContext';
 import FloatingCartButton from '../components/FloatingCartButton';
 import { useUser } from '../contexts/UserContext';
+import { useTutorial } from '../contexts/TutorialContext';
+import {
+  detectInstallKind,
+  getTourSessions,
+  hasSeenTour,
+  hasRegisteredTourThisRun,
+  registerTourSession,
+  DEFAULT_TOUR_SESSIONS,
+} from '../utils/tutorialStorage';
 import { 
   createDraftOrder, 
   updateTableStatus, 
@@ -88,6 +97,12 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
 
   // 2. Local State Hooks (Hoisted to top to avoid ReferenceErrors)
   const [searchTerm, setSearchTerm] = useState('');
+  const { registerTarget, unregisterTarget, startTour } = useTutorial();
+  const tourLogoRef = useRef(null);
+  const tourSearchRef = useRef(null);
+  const tourFilterRef = useRef(null);
+  const tourProductRef = useRef(null);
+  const tourStartedRef = useRef(false);
   const [selectedFilter, setSelectedFilter] = useState('all');
   const [showFilters, setShowFilters] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -230,6 +245,90 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
     else if (isPreOrderMode) setSelectedFilter('preorder_only');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPreOrderMode, isBusinessClosedNow]);
+
+  // Anclas reales del tour (solo en Inicio): logo, buscador, filtro y
+  // primer producto. El overlay mide estos refs en vivo, no coordenadas fijas.
+  useEffect(() => {
+    if (!isInicio) return undefined;
+    registerTarget('inicio-logo', tourLogoRef);
+    registerTarget('inicio-buscar', tourSearchRef);
+    registerTarget('inicio-filtros', tourFilterRef);
+    registerTarget('inicio-producto', tourProductRef);
+    return () => {
+      unregisterTarget('inicio-logo');
+      unregisterTarget('inicio-buscar');
+      unregisterTarget('inicio-filtros');
+      unregisterTarget('inicio-producto');
+    };
+  }, [isInicio, registerTarget, unregisterTarget]);
+
+  // Tour spotlight del cliente.
+  // Condiciones del propietario:
+  //  1) cliente nuevo -> ve minimo los primeros 4 pasos (sin saltar antes);
+  //  2) reinstalo con sesion restaurada -> se muestra, pero puede saltar;
+  //  3) cliente que actualiza a esta version -> se repite hasta 4 sesiones.
+  // Se marca visto solo al completar el recorrido; "Saltar" no lo marca.
+  useEffect(() => {
+    if (!isInicio || !isAuthenticated) return undefined;
+    if (isStaff && !isClientMode) return undefined;
+    if (tourStartedRef.current || hasRegisteredTourThisRun()) return undefined;
+    if (!Array.isArray(products) || products.length === 0) return undefined;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const [seen, sessions, installKind] = await Promise.all([
+          hasSeenTour(),
+          getTourSessions(),
+          detectInstallKind(),
+        ]);
+        if (cancelled || tourStartedRef.current) return;
+        if (seen || sessions >= DEFAULT_TOUR_SESSIONS) return;
+
+        const sessionNumber = await registerTourSession();
+        if (cancelled || sessionNumber > DEFAULT_TOUR_SESSIONS) return;
+
+        tourStartedRef.current = true;
+        const txt = businessInfo?.texts || {};
+        startTour([
+          {
+            target: 'inicio-logo',
+            title: txt.tourWelcomeTitle || 'Bienvenido a DSicario',
+            body: txt.tourWelcomeBody || 'Este es tu Inicio: aqui ves lo nuevo, las ofertas y los recomendados. Te muestro los botones en menos de un minuto.',
+          },
+          {
+            target: 'inicio-buscar',
+            title: txt.tourSearchTitle || 'Busca tu antojo',
+            body: txt.tourSearchBody || 'Toca aqui y escribe el nombre del plato o producto. Tambien puedes revisar todo el catalogo desde Explorar.',
+          },
+          {
+            target: 'inicio-filtros',
+            title: txt.tourFilterTitle || 'Filtros rapidos',
+            body: txt.tourFilterBody || 'Con este boton filtras por categoria, ofertas, recomendados y mas, sin dar vueltas.',
+          },
+          {
+            target: 'inicio-producto',
+            title: txt.tourProductTitle || 'Toca un producto',
+            body: txt.tourProductBody || 'Cada producto tiene su ficha con fotos, precio y opciones. Al terminar el tour puedes tocarlo para agregarlo al carrito.',
+          },
+          {
+            target: 'inicio-carrito',
+            title: txt.tourCartTitle || 'Tu carrito',
+            body: txt.tourCartBody || 'Cuando agregues algo, este boton aparece con la cantidad. Tocalo para revisar y confirmar tu pedido.',
+          },
+          {
+            target: 'inicio-tabs',
+            title: txt.tourTabsTitle || 'Navega la app',
+            body: txt.tourTabsBody || 'Abajo tienes Inicio, Explorar, Pedidos y tu cuenta. Con esto terminas el recorrido y ya conoces lo basico para moverte y pedir.',
+          },
+        ], { skipFromIndex: installKind === 'new' ? 3 : 0 });
+      } catch (e) {
+        // Un fallo leyendo el tour nunca debe romper Inicio.
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [isInicio, isAuthenticated, isStaff, isClientMode, products, businessInfo?.texts, startTour]);
 
   // 7. Action Handlers
   const handleIniciarMesa = async () => {
@@ -722,7 +821,7 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
       <View style={[globalStyles.container, { backgroundColor: colors.background }]}>
         <StatusBar translucent backgroundColor="transparent" barStyle="light-content" />
         <View style={styles.headerContainer}>
-          <View style={styles.homeLogoSection}>
+          <View ref={tourLogoRef} collapsable={false} style={styles.homeLogoSection}>
              <View style={styles.homeLogoBadge}>
                 <Image 
                   source={require('../assets/header_final.png')} 
@@ -731,7 +830,7 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
                 />
              </View>
           </View>
-          <View style={{ marginTop: 2, zIndex: 1 }}>
+          <View ref={tourSearchRef} collapsable={false} style={{ marginTop: 2, zIndex: 1 }}>
             <SearchBar
               value={searchTerm}
               onChangeText={setSearchTerm}
@@ -739,6 +838,7 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
               showFilterButton={true}
               onFilterPress={() => setShowFilters(prev => !prev)}
               filterActive={showFilters}
+              filterRef={tourFilterRef}
               onMenuPress={() => navigation.openDrawer()}
               placeholder="Buscar productos..."
               style={{ backgroundColor: darkMode ? colors.surface + 'F2' : 'rgba(255,255,255,0.95)' }}
@@ -868,8 +968,10 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
               <AutoCarousel 
                 data={nuevosIngresos}
                 autoPlayInterval={4500}
-                renderItem={({ item }) => (
-                  <HeroBannerItem product={item} onPress={handleProductPress} />
+                renderItem={({ item, index }) => (
+                  <View ref={index === 0 ? tourProductRef : undefined} collapsable={false}>
+                    <HeroBannerItem product={item} onPress={handleProductPress} />
+                  </View>
                 )}
               />
               <View style={[styles.sectionSeparator, { marginHorizontal: spacing.md }]} />

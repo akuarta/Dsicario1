@@ -5,6 +5,7 @@
 > **Commit padre:** `fd8d4b7` (docs: reglas del propietario R1-R6 y arquitectura)
 > **Fecha:** 11/12/2026 13:21 AST
 > **Actualizado:** 11/12/2026 13:39 AST — push confirmado y conexión GitHub documentada.
+> **Actualizado:** 12/12/2026 — tutorial spotlight v3 implementado y validado en web.
 > **Estado:** todo el código del lote R2/R8–R12 + horario + documentación
 > queda commiteado. `git status` debe quedar limpio después del commit.
 
@@ -65,7 +66,7 @@ npx expo start --web        # o el arranque habitual del proyecto
 | Conexión GitHub persistente | **Hecha y verificada** (§9) |
 | RLS de Supabase | **No aplicado** (solo plan) |
 | APK con estos cambios | **No compilado** (APK instalado es viejo) |
-| Tutorial spotlight propuesto | **No implementado** (decisión pendiente) |
+| Tutorial spotlight (guía sobre Inicio) | **Implementado en código**; validado en web |
 
 ---
 
@@ -348,39 +349,61 @@ Marcar esto como pendiente evita dar por cerrado lo que no lo está:
 - [x] **Push a GitHub** hecho el 11/12/2026 13:36 AST: `master` y el
       tag `restauracion-2026-12-11` están en `akuarta/Dsicario1`.
 - [x] **Conexión GitHub persistente** verificada y documentada (§9).
-- [ ] **Tutorial spotlight**: propuesto, no implementado (ver §8).
+- [x] **Tutorial spotlight** implementado y validado en web (ver §8);
+      falta verlo en el APK compilado.
+- [ ] **Pedido de demostración local** (opcional): simularlo dentro del
+      tour sin tocar el servidor ni el flujo real de pedidos.
 
 ---
 
-## 8. Tutorial spotlight — propuesta pendiente (no olvidar)
+## 8. Tutorial spotlight — implementado (v3)
 
-Se evaluó cambiar el tutorial actual (`components/OnboardingTutorial.js`,
-6 slides antes del login) por un tutorial guiado con spotlight. **No se
-implementó todavía**; el usuario pidió primero este commit.
+Se reemplazó el tutorial de 6 slides por un **tour spotlight** sobre los
+controles reales de Inicio. El componente viejo
+(`components/OnboardingTutorial.js`) queda en el repo como respaldo,
+pero ya **no se monta** en `App.js`.
 
-Propuesta acordada para la siguiente fase:
+Reglas del propietario que cumple:
 
-- Overlay oscuro con hueco redondeado sobre el control real; tooltip
-  arriba/abajo según espacio; contador, **Saltar** siempre visible y
-  Atrás/Siguiente.
-- Anclas medidas en vivo (`measureInWindow` en móvil,
-  `getBoundingClientRect` en web), nunca coordenadas fijas.
-- Implementación propia con `react-native-svg` (ya instalado); **no**
-  `react-native-copilot` (no cubre bien web y arrastra dependencias
-  viejas para RN 0.83 / Expo 55).
-- Pasos sobre Inicio: buscador → secciones/productos → carrito/pedidos →
-  pestañas.
-- Persistencia versionada (`@dsicario_tour_inicio_v1`) para no repetirlo
-  ni romperlo cuando cambie la UI.
-- Se lanza la primera vez que el cliente entra a Inicio y desde un botón
-  **?** para repetirlo.
-- Primera versión informativa (avanza con “Siguiente”); si luego se
-  quiere que el usuario pulse el control real, se agrega el paso de
-  “dejar pasar el toque”.
-- Validar primero en web; el APK actual no lo mostrará hasta compilar.
+1. **Cliente nuevo** (instalación limpia, sin perfil): no puede saltar
+   hasta llegar al **4.º paso**. El botón “Saltar” aparece recién ahí.
+2. **Reinstaló la app con sesión/perfil restaurado**: el tour se muestra
+   igual, pero con “Saltar” disponible desde el primer paso.
+3. **Cliente que actualiza a esta versión**: el tour se repite en las
+   próximas aperturas hasta **4 sesiones** o hasta completarlo. Completar
+   el recorrido lo marca como visto; “Saltar” **no** lo marca.
 
-Decisión de integración pendiente: reemplazar los 6 slides, conservar
-una bienvenida breve + spotlight, o dejar solo el botón **?**.
+Implementación:
+
+- **Todo en una sola pantalla (Inicio)**: el tour nunca navega a otra
+  pantalla. Solo mide y alumbra controles de Inicio.
+- 6 pasos: bienvenida/logo → buscador → filtro → primer producto →
+  carrito (si hay artículos) → barra de pestañas.
+- Overlay oscuro con hueco medido **en vivo** (`measureInWindow` en
+  móvil, `getBoundingClientRect` en web), nunca coordenadas fijas.
+  Alrededor dibuja **ondas tipo radar/spotlight** con
+  `react-native-svg`.
+- Si un objetivo no existe (carrito vacío, catálogo vacío), reintenta la
+  medición y salta ese paso sin señalar una esquina vacía.
+- Textos desde `businessInfo.texts` (`tourWelcomeTitle/Body`,
+  `tourSearchTitle/Body`, `tourFilterTitle/Body`,
+  `tourProductTitle/Body`, `tourCartTitle/Body`,
+  `tourTabsTitle/Body`, `tourSkip`, `tourBack`, `tourNext`, `tourDone`)
+  con respaldo local mientras no exista `TextosNegocio` (R12).
+- Persistencia versionada: `@dsicario_tour_inicio_v3_seen`,
+  `@dsicario_tour_inicio_v3_sessions` y
+  `@dsicario_install_kind_v3`. La versión `v3` hizo que el tour
+  volviera a mostrarse al agregar el paso de bienvenida.
+- Archivos: `components/GuidedTour.js`, `contexts/TutorialContext.js`,
+  `utils/tutorialStorage.js`; anclas en `screens/ProductListScreen.js`,
+  `components/SearchBar.js`, `components/FloatingCartButton.js` y
+  `components/CustomTabBar.js`.
+- **Validado en web** (Chrome Android contra `localhost:8081`):
+  bienvenida, buscador, filtro, producto y pestañas; el paso del carrito
+  se salta solo cuando está vacío. Falta verlo en el APK.
+- **Pedido de demostración local**: propuesto, aún no implementado.
+  Debe vivir solo en el teléfono (sin GAS/Supabase) y simularse dentro
+  del tour, en la misma pantalla, para no tocar los flujos R1/R2.
 
 ---
 
@@ -423,4 +446,6 @@ mantener la conexión.
 2. Crear/poblar `TextosNegocio` y verificar R12 en web.
 3. Validar el horario en web una vez más y luego lanzar **una** preview.
 4. Instalar por ADB y verificar en pantalla real.
-5. Retomar el tutorial spotlight con la decisión de integración.
+5. Tutorial spotlight: ya está implementado y validado en web; al compilar
+   la preview, verificar el recorte en pantalla real y decidir si se agrega
+   el pedido de demostración local (solo en el teléfono).
