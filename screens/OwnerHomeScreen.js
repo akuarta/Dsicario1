@@ -343,7 +343,8 @@ const OwnerHomeScreen = ({ navigation }) => {
     presenceRow: { flexDirection: 'row', alignItems: 'center', marginTop: 3 },
     dot: { width: 9, height: 9, borderRadius: 5, marginRight: 6 },
     presenceText: { fontSize: 12, fontWeight: '700' },
-    emailText: { fontSize: 11, color: colors.text.secondary },
+    emailText: { fontSize: 11, color: colors.text.secondary, flexShrink: 1 },
+    menuBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.18)', justifyContent: 'center', alignItems: 'center', marginRight: 10 },
     taskLine: { fontSize: 13, color: colors.text.primary, marginTop: 5 },
     taskSlow: { color: '#E63946', fontWeight: '800' },
     noTask: { fontSize: 13, color: colors.text.secondary, marginTop: 5, fontStyle: 'italic' },
@@ -503,10 +504,17 @@ const OwnerHomeScreen = ({ navigation }) => {
   return (
     <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
       <View style={[styles.header, { paddingTop: (insets.top || 0) + spacing.md }]}>
-        <Text style={styles.headerTitle}>{txt.ownerHomeTitle || 'Personal en vivo'}</Text>
-        <Text style={styles.headerSub}>
-          {myEmail ? `${myEmail} · ` : ''}{txt.ownerHomeSubtitle || 'Quién está activo, qué hace y cuánto lleva'}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <TouchableOpacity onPress={() => navigation.openDrawer?.()} style={styles.menuBtn} accessibilityRole="button" accessibilityLabel="Abrir menú">
+            <FontAwesome5 name="bars" size={20} color="#FFF" />
+          </TouchableOpacity>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.headerTitle}>{txt.ownerHomeTitle || 'Personal en vivo'}</Text>
+            <Text style={styles.headerSub}>
+              {myEmail ? `${myEmail} · ` : ''}{txt.ownerHomeSubtitle || 'Quién está activo, qué hace y cuánto lleva'}
+            </Text>
+          </View>
+        </View>
         <View style={styles.summaryRow}>
           <View style={styles.summaryChip}>
             <Text style={styles.summaryNum}>{summary.online}/{summary.total}</Text>

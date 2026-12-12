@@ -97,13 +97,14 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
 
   // 2. Local State Hooks (Hoisted to top to avoid ReferenceErrors)
   const [searchTerm, setSearchTerm] = useState('');
-  const { registerTarget, unregisterTarget, registerAction, unregisterAction, notifyInteraction, startTour } = useTutorial();
+  const { registerTarget, unregisterTarget, registerAction, unregisterAction, notifyInteraction, startTour, active: tourActive, stopTour: stopTourFn } = useTutorial();
   const tourLogoRef = useRef(null);
   const tourSearchRef = useRef(null);
   const tourFilterRef = useRef(null);
   const tourProductRef = useRef(null);
   const tourExploreRef = useRef(null);
   const tourStartedRef = useRef(false);
+  const tourActiveRef = useRef(false);
   const tourSearchClearRef = useRef(null);
   const [selectedFilter, setSelectedFilter] = useState('all');
   const [showFilters, setShowFilters] = useState(false);
@@ -296,6 +297,19 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
       unregisterAction('close-drawer');
     };
   }, [isInicio, navigation, registerAction, unregisterAction]);
+
+  // Si Inicio se desmonta a media tour (p. ej. Owner cambia a vista
+  // personal y entra OwnerHome), el tour se detiene: el overlay nunca
+  // queda flotando sobre otra pantalla con textos de Inicio.
+  useEffect(() => {
+    tourActiveRef.current = tourActive;
+  }, [tourActive]);
+
+  useEffect(() => {
+    return () => {
+      if (tourActiveRef.current) stopTourFn();
+    };
+  }, [stopTourFn]);
 
   // Tour spotlight multitapantalla del cliente (todas las pantallas
   // disponibles para cliente, incluido el drawer).
