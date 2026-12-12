@@ -106,6 +106,9 @@ const GuidedTour = () => {
     prevActiveRef.current = active;
     if (active && !wasActive) {
       snapshotTourCart();
+      // Nunca arrancar el tour con el drawer abierto (p. ej. estado
+      // restaurado): taparia los controles de Inicio medidos.
+      try { runAction('close-drawer'); } catch {}
       return;
     }
     if (active || !wasActive) return;

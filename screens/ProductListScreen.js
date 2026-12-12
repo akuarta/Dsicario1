@@ -340,12 +340,14 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
         startTour([
           {
             target: 'inicio-logo',
+            delay: 500,
             title: txt.tourWelcomeTitle || 'Bienvenido a DSicario',
             body: txt.tourWelcomeBody || 'Este es tu Inicio: aqui ves lo nuevo, las ofertas y los recomendados. Te muestro los botones en menos de un minuto.',
           },
           {
             target: 'inicio-buscar',
             interact: true,
+            action: 'close-drawer',
             expect: demoProduct?.nombre,
             title: txt.tourSearchTitle || 'Busca tu antojo',
             body: txt.tourSearchBody || `Toca aqui y escribe "${demoProduct?.nombre || 'el producto'}". Cuando termines de escribirlo, seguimos.`,
@@ -353,12 +355,14 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
           {
             target: 'inicio-filtros',
             interact: true,
+            action: 'close-drawer',
             title: txt.tourFilterTitle || 'Filtros rapidos',
             body: txt.tourFilterBody || 'Con este boton filtras por categoria, ofertas, recomendados y mas, sin dar vueltas.',
           },
           {
             target: 'inicio-producto',
             interact: true,
+            action: 'close-drawer',
             title: txt.tourProductTitle || 'Toca un producto',
             body: txt.tourProductBody || 'Toca un producto para abrir su ficha con fotos, precio y opciones.',
           },
