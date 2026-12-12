@@ -165,7 +165,9 @@ const RegisterScreen = () => {
           <TouchableOpacity style={[styles.button, isAuthenticating && styles.buttonDisabled]} onPress={handleRegister} disabled={isAuthenticating}>
             {isAuthenticating ? <ActivityIndicator color="#FFF" /> : <Text style={styles.buttonText}>Crear Cuenta</Text>}
           </TouchableOpacity>
-          <Text style={styles.termsText}>Al registrarte, aceptas nuestros Términos de Servicio y Política de Privacidad</Text>
+          <TouchableOpacity onPress={() => navigation.navigate('Privacidad')}>
+            <Text style={styles.termsText}>Al registrarte, aceptas nuestros Términos de Servicio y Política de Privacidad</Text>
+          </TouchableOpacity>
           <View style={styles.loginContainer}>
             <Text style={styles.loginText}>¿Ya tienes cuenta?</Text>
             <TouchableOpacity onPress={() => navigation.goBack()}><Text style={styles.loginLink}>Inicia sesión</Text></TouchableOpacity>

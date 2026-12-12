@@ -17,7 +17,7 @@ import {
   Platform,
   StatusBar
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as Contacts from 'expo-contacts';
@@ -36,6 +36,8 @@ import AccessDeniedScreen from '../components/AccessDeniedScreen';
 const AdminDeliveryScreen = ({ navigation }) => {
   const { darkMode } = useThemeMode();
   const colors = getThemeColors(darkMode);
+  const insets = useSafeAreaInsets();
+  const topInset = insets.top || 0;
   const { role } = useUser();
   const isAdmin = role?.toLowerCase() === 'admin' || role?.toLowerCase() === 'owner';
   // El gate de rol va DESPUES de todos los hooks: `role` se resuelve de forma
@@ -43,27 +45,21 @@ const AdminDeliveryScreen = ({ navigation }) => {
   // renders -> "Rendered more hooks than during the previous render" (pantalla en blanco).
   const [updatingId, setUpdatingId] = useState(null);
 
-  useEffect(() => {
-    navigation.setOptions({
-      headerRight: () => (
-        <TouchableOpacity
-          style={{ marginRight: 15, flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.2)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 }}
-          onPress={() => {
-            setEditDelivery(null);
-            setForm({
-              id_delivery: '', nombre: '', apellido: '',
-              telefono: '', whatsapp: '', vehiculo: '',
-              costo_pedido: '', cartera: 5.0,
-              rapidez: 5.0, servicio: 5.0, honestidad: 5.0, activo: true
-            });
-            setModalVisible(true);
-          }}
-        >
-          <FontAwesome5 name="plus" size={13} color="#FFF" />
-          <Text style={{ color: '#FFF', marginLeft: 6, fontWeight: 'bold', fontSize: 13 }}>Nuevo</Text>
-        </TouchableOpacity>
-      )
+  const openNewDelivery = () => {
+    setEditDelivery(null);
+    setForm({
+      id_delivery: '', nombre: '', apellido: '',
+      telefono: '', whatsapp: '', vehiculo: '',
+      costo_pedido: '', cartera: 5.0,
+      rapidez: 5.0, servicio: 5.0, honestidad: 5.0, activo: true
     });
+    setModalVisible(true);
+  };
+
+  // Header propio sin solapes: el header del stack centraba el titulo
+  // ENCIMA del boton Nuevo en pantallas angostas (web y movil).
+  useEffect(() => {
+    navigation.setOptions({ headerShown: false });
   }, [navigation]);
 
   const { deliveries: deliverys, isSyncing, syncAllData, setDeliveries } = useDataSync();
@@ -206,7 +202,7 @@ const AdminDeliveryScreen = ({ navigation }) => {
     container: { flex: 1, backgroundColor: colors.background },
     header: {
       padding: spacing.md,
-      paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight + 20) : 45,
+      paddingTop: spacing.md + topInset,
       backgroundColor: colors.primary,
       flexDirection: 'row',
       justifyContent: 'space-between',
@@ -215,7 +211,10 @@ const AdminDeliveryScreen = ({ navigation }) => {
     headerTitle: {
       ...typography.h5,
       color: '#FFFFFF',
+      flex: 1,
+      textAlign: 'center',
     },
+    backButton: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.18)', justifyContent: 'center', alignItems: 'center' },
     addBtn: {
       backgroundColor: 'rgba(255,255,255,0.2)',
       paddingHorizontal: spacing.md,
@@ -456,7 +455,7 @@ const AdminDeliveryScreen = ({ navigation }) => {
       color: '#FFFFFF',
       fontWeight: 'bold'
     }
-  }), [colors, darkMode]);
+  }), [colors, darkMode, topInset]);
 
   if (!isAdmin) return <AccessDeniedScreen navigation={navigation} />;
 
@@ -606,6 +605,16 @@ const AdminDeliveryScreen = ({ navigation }) => {
 
   return (
     <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Volver">
+          <FontAwesome5 name="arrow-left" size={18} color="#FFF" />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle} numberOfLines={1}>Administrar Repartidores</Text>
+        <TouchableOpacity onPress={openNewDelivery} style={styles.addBtn}>
+          <FontAwesome5 name="plus" size={13} color="#FFF" />
+          <Text style={{ color: '#FFF', marginLeft: 6, fontWeight: 'bold', fontSize: 13 }}>Nuevo</Text>
+        </TouchableOpacity>
+      </View>
 
       <FlatList
         data={deliverys}

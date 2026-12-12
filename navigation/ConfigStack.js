@@ -4,6 +4,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import ConfigScreen from '../screens/ConfigScreen';
 import ConfigPersonalDataScreen from '../screens/ConfigPersonalDataScreen';
 import NotificationsScreen from '../screens/NotificationsScreen';
+import PrivacyPolicyScreen from '../screens/PrivacyPolicyScreen';
 
 const Stack = createStackNavigator();
 
@@ -25,6 +26,11 @@ const ConfigStack = () => {
       <Stack.Screen
         name="Notifications"
         component={NotificationsScreen}
+        options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="Privacidad"
+        component={PrivacyPolicyScreen}
         options={{ headerShown: false }}
       />
     </Stack.Navigator>

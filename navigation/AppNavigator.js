@@ -24,6 +24,7 @@ import GestionStack from './GestionStack';
 import StaffModeScreen from '../screens/StaffModeScreen';
 import ProfileDrawerContent from '../components/ProfileDrawerContent';
 import OwnerHomeScreen from '../screens/OwnerHomeScreen';
+import PrivacyPolicyScreen from '../screens/PrivacyPolicyScreen';
 import DeliveryTrackingScreen from '../screens/DeliveryTrackingScreen';
 import ProductDetailScreen from '../screens/ProductDetailScreen';
 import LoadingModal from '../components/LoadingModal';
@@ -413,11 +414,15 @@ const AppNavigator = () => {
         <NavigationContainer ref={navigationRef} theme={darkMode ? DarkTheme : DefaultTheme} linking={linking} initialState={isAuthenticated ? navState : undefined} onStateChange={onNavStateChange}>
         <Stack.Navigator screenOptions={{ headerShown: false }}>
           {isAuthenticated ? (
-            <Stack.Screen name="Main" component={DrawerNavigator} />
+            <>
+              <Stack.Screen name="Main" component={DrawerNavigator} />
+              <Stack.Screen name="Privacidad" component={PrivacyPolicyScreen} />
+            </>
           ) : (
             <React.Fragment>
               <Stack.Screen name="Login" component={LoginScreen} />
               <Stack.Screen name="Register" component={RegisterScreen} />
+              <Stack.Screen name="Privacidad" component={PrivacyPolicyScreen} />
             </React.Fragment>
           )}
         </Stack.Navigator>

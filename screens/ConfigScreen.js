@@ -264,6 +264,11 @@ const ConfigScreen = () => {
             onPress={() => navigation.navigate('Notifications')} 
           />
           <SettingItem
+            icon="shield-alt"
+            title="Privacidad y términos"
+            onPress={() => navigation.navigate('Privacidad')}
+          />
+          <SettingItem
             icon="save"
             title={saveLocalOnly ? 'Pedidos: solo este aparato' : 'Pedidos: en mi cuenta'}
             isSwitch
