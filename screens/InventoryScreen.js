@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -26,6 +26,7 @@ import CuttingKnifeLoader from '../components/ui/CuttingKnifeLoader';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
 import { showAlert } from '../utils/showAlert';
 import GlassPanel from '../components/GlassPanel';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { 
   fetchAlmacen, 
   updateAlmacenItem, 
@@ -62,7 +63,13 @@ const InventoryScreen = ({ navigation }) => {
   const [isRestockModalVisible, setIsRestockModalVisible] = useState(false);
   const [isEditModalVisible, setIsEditModalVisible] = useState(false);
   const [savingAction, setSavingAction] = useState(false);
-  const [editData, setEditData] = useState({ stock: '', minimo: '', maximo: '', unidades: '' });
+  const [editData, setEditData] = useState({ stock: '', minimo: '', maximo: '', unidades: '', codigoBarras: '' });
+  const [scannerVisible, setScannerVisible] = useState(false);
+  const [scanTarget, setScanTarget] = useState('search'); // search | assign | edit | new
+  const [scanItemId, setScanItemId] = useState(null);
+  const [manualBarcode, setManualBarcode] = useState('');
+  const scannedRef = useRef(false);
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [isRecipesDrawerVisible, setIsRecipesDrawerVisible] = useState(false);
   const [activePicker, setActivePicker] = useState(null);
   const [nameExists, setNameExists] = useState(false);
@@ -90,7 +97,8 @@ const InventoryScreen = ({ navigation }) => {
     costoUnitario: '0',
     cantEntrada: '0',
     cantSalida: '0',
-    stockMinimo: '5'
+    stockMinimo: '5',
+    codigoBarras: ''
   });
 
   const loadInventory = useCallback(async (showLoading = true) => {
@@ -205,6 +213,78 @@ const InventoryScreen = ({ navigation }) => {
     }
   };
 
+  // Escaner de codigos de barras (expo-camera + entrada manual en web).
+  // Modos: search = buscar la materia por su codigo; assign = guardar el
+  // codigo escaneado en esa materia (servidor primero); edit/new = solo
+  // rellenar el campo del formulario para guardarlo con el resto.
+  const openScanner = async (target, itemId = null) => {
+    // Cerrar primero el modal de origen: dos Modals visibles se tapan.
+    if (target === 'edit') setIsEditModalVisible(false);
+    if (target === 'new') setIsAddModalVisible(false);
+    setScanTarget(target);
+    setScanItemId(itemId);
+    setManualBarcode('');
+    scannedRef.current = false;
+    if (!cameraPermission?.granted) {
+      const res = await requestCameraPermission();
+      if (!res?.granted) {
+        showAlert('Cámara requerida', 'Permite el acceso a la cámara para escanear, o escribe el código manualmente en la siguiente pantalla.');
+      }
+    }
+    setScannerVisible(true);
+  };
+
+  const applyScannedCode = async (rawCode) => {
+    const code = String(rawCode || '').trim();
+    if (!code || scannedRef.current) return;
+    scannedRef.current = true;
+    try {
+      if (scanTarget === 'assign' && scanItemId) {
+        const targetItem = inventory.find((i) => i.id === scanItemId);
+        const res = await updateAlmacenItem(scanItemId, { 'Codigo de barras': code });
+        if (res?.success) {
+          setInventory((prev) => prev.map((a) => (a.id === scanItemId ? { ...a, codigoBarras: code } : a)));
+          setScannerVisible(false);
+          showAlert('✅ Código guardado', `${targetItem?.nombre || 'Materia prima'}: ${code}`);
+        } else {
+          scannedRef.current = false;
+          showAlert('Error', 'No se pudo guardar el código en el servidor.');
+        }
+        return;
+      }
+      if (scanTarget === 'edit') {
+        setEditData((prev) => ({ ...prev, codigoBarras: code }));
+        setScannerVisible(false);
+        setIsEditModalVisible(true);
+        return;
+      }
+      if (scanTarget === 'new') {
+        setNewItem((prev) => ({ ...prev, codigoBarras: code }));
+        setScannerVisible(false);
+        setIsAddModalVisible(true);
+        return;
+      }
+      const found = inventory.find((i) =>
+        String(i.codigoBarras || '').trim().toLowerCase() === code.toLowerCase() ||
+        String(i.id || '').trim().toLowerCase() === code.toLowerCase() ||
+        String(i.nombre || '').trim().toLowerCase() === code.toLowerCase()
+      );
+      setScannerVisible(false);
+      if (found) {
+        setSelectedItem(found);
+        setIsModalVisible(true);
+      } else {
+        showAlert('Código no encontrado', code, [
+          { text: 'Cancelar', style: 'cancel' },
+          { text: 'Crear insumo', onPress: () => { setNewItem((prev) => ({ ...prev, codigoBarras: code })); setIsAddModalVisible(true); } },
+        ]);
+      }
+    } catch (e) {
+      scannedRef.current = false;
+      showAlert('Error', 'No se pudo procesar el código escaneado.');
+    }
+  };
+
   const handleAddMaterial = async () => {
     if (!newItem.nombre) return;
     setSavingAction(true);
@@ -227,7 +307,8 @@ const InventoryScreen = ({ navigation }) => {
         'cant. porcion': parseFloat(newItem.cantPorcion) || 0,
         'Coste unitario': parseFloat(newItem.costoUnitario) || 0,
         'Coste total': (parseFloat(newItem.cantidadEmpaque) || 0) * (parseFloat(newItem.costoPorEmpaque) || 0),
-        'Stock minimo': parseFloat(newItem.stockMinimo) || 5
+        'Stock minimo': parseFloat(newItem.stockMinimo) || 5,
+        'Codigo de barras': String(newItem.codigoBarras || '').trim()
       };
 
       const newId = `MP${Date.now().toString().slice(-6)}`;
@@ -250,7 +331,8 @@ const InventoryScreen = ({ navigation }) => {
           costoUnitario: '0',
           cantEntrada: '0',
           cantSalida: '0',
-          stockMinimo: '5'
+          stockMinimo: '5',
+          codigoBarras: ''
         });
         loadInventory();
       }
@@ -305,6 +387,7 @@ const InventoryScreen = ({ navigation }) => {
         'Stock minimo': parseFloat(editData.minimo) || 0,
         'Stock maximo': parseFloat(editData.maximo) || 0,
         'Coste total': stockVal * (parseFloat(selectedItem.costoUnitario) || 0),
+        'Codigo de barras': String(editData.codigoBarras || '').trim(),
       };
       const undVal = parseFloat(editData.unidades);
       if (!Number.isNaN(undVal) && String(editData.unidades).trim() !== '') {
@@ -318,8 +401,8 @@ const InventoryScreen = ({ navigation }) => {
         const maxVal = parseFloat(editData.maximo) || 0;
         const undValOpt = parseFloat(editData.unidades);
         const undUpdate = (!Number.isNaN(undValOpt) && String(editData.unidades).trim() !== '') ? { cantidadUnidades: undValOpt } : {};
-        setInventory(prev => prev.map(a => a.id === selectedItem.id ? { ...a, stockActual: stockVal, stockMinimo: minVal, stockMaximo: maxVal, ...undUpdate } : a));
-        setSelectedItem(prev => (prev ? { ...prev, stockActual: stockVal, stockMinimo: minVal, stockMaximo: maxVal, ...undUpdate } : prev));
+        setInventory(prev => prev.map(a => a.id === selectedItem.id ? { ...a, stockActual: stockVal, stockMinimo: minVal, stockMaximo: maxVal, codigoBarras: String(editData.codigoBarras || '').trim(), ...undUpdate } : a));
+        setSelectedItem(prev => (prev ? { ...prev, stockActual: stockVal, stockMinimo: minVal, stockMaximo: maxVal, codigoBarras: String(editData.codigoBarras || '').trim(), ...undUpdate } : prev));
         setIsEditModalVisible(false);
       } else {
         showAlert('Error', 'No se pudo guardar el stock.');
@@ -449,9 +532,11 @@ const InventoryScreen = ({ navigation }) => {
                   minimo: String(item.stockMinimo || ''),
                   maximo: String(item.stockMaximo || ''),
                     unidades: String(item.cantidadUnidades || ''),
+                  codigoBarras: String(item.codigoBarras || ''),
                 });
                 setIsEditModalVisible(true);
               }} />
+              <AppButton size="sm" variant="success" icon="barcode" title="ESCANEAR" onPress={() => openScanner('assign', item.id)} />
             </ButtonRow>
           </View>
         </GlassPanel>
@@ -484,6 +569,12 @@ const InventoryScreen = ({ navigation }) => {
             style={styles.backButton}
           >
             <FontAwesome5 name="sync" size={18} color={colors.primary} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => openScanner('search')}
+            style={styles.backButton}
+          >
+            <FontAwesome5 name="barcode" size={20} color={colors.primary} />
           </TouchableOpacity>
           <TouchableOpacity 
             onPress={() => setIsRecipesDrawerVisible(true)} 
@@ -534,6 +625,53 @@ const InventoryScreen = ({ navigation }) => {
     </SafeAreaView>
       
       {/* Botón Flotante para Agregar */}
+      {/* Escáner de códigos de barras (buscar / asignar / rellenar) */}
+      <Modal
+        visible={scannerVisible}
+        animationType="slide"
+        onRequestClose={() => setScannerVisible(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: '#000' }}>
+          {cameraPermission?.granted ? (
+            <CameraView
+              style={{ flex: 1 }}
+              facing="back"
+              barcodeScannerSettings={{ barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39', 'qr'] }}
+              onBarcodeScanned={(e) => applyScannedCode(e?.data)}
+            />
+          ) : (
+            <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
+              <Text style={{ color: '#FFF', textAlign: 'center', fontSize: 15 }}>
+                Sin permiso de cámara. Escribe el código manualmente abajo.
+              </Text>
+            </View>
+          )}
+          <View style={{ position: 'absolute', top: 44, left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text style={{ color: '#FFF', fontWeight: '900', fontSize: 16, flexShrink: 1 }}>
+              {scanTarget === 'search' ? 'Escanear para buscar' : scanTarget === 'assign' ? 'Escanear código de la materia' : 'Escanear código de barras'}
+            </Text>
+            <TouchableOpacity onPress={() => setScannerVisible(false)} style={{ backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 20, padding: 10 }}>
+              <FontAwesome5 name="times" size={18} color="#FFF" />
+            </TouchableOpacity>
+          </View>
+          <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: 16, backgroundColor: 'rgba(0,0,0,0.78)' }}>
+            <Text style={{ color: '#FFF', fontSize: 12, marginBottom: 8, textAlign: 'center' }}>Apunta al código de barras o escríbelo:</Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TextInput
+                style={{ flex: 1, backgroundColor: '#FFF', borderRadius: 12, padding: 12 }}
+                placeholder="Código de barras"
+                value={manualBarcode}
+                onChangeText={setManualBarcode}
+                autoCapitalize="none"
+              />
+              <TouchableOpacity onPress={() => applyScannedCode(manualBarcode)} style={{ backgroundColor: colors.primary, borderRadius: 12, paddingHorizontal: 16, justifyContent: 'center' }}>
+                <Text style={{ color: '#FFF', fontWeight: '900' }}>Usar</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Modal Editar Stock / Mínimo / Máximo */}
       <Modal
         visible={isEditModalVisible}
@@ -586,6 +724,20 @@ const InventoryScreen = ({ navigation }) => {
               placeholder="Total de unidades"
               placeholderTextColor={colors.textSecondary}
             />
+            <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }}>CÓDIGO DE BARRAS</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 16 }}>
+              <TextInput
+                style={{ flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text.primary }}
+                value={editData.codigoBarras}
+                onChangeText={(v) => setEditData({ ...editData, codigoBarras: v })}
+                placeholder="Escanea o escribe el código"
+                placeholderTextColor={colors.textSecondary}
+                autoCapitalize="none"
+              />
+              <TouchableOpacity onPress={() => openScanner('edit')} style={{ backgroundColor: colors.primary, borderRadius: 12, paddingHorizontal: 14, justifyContent: 'center', alignItems: 'center' }}>
+                <FontAwesome5 name="barcode" size={18} color="#FFF" />
+              </TouchableOpacity>
+            </View>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <TouchableOpacity
                 onPress={() => setIsEditModalVisible(false)}
@@ -678,10 +830,12 @@ const InventoryScreen = ({ navigation }) => {
                           minimo: String(selectedItem.stockMinimo || ''),
                           maximo: String(selectedItem.stockMaximo || ''),
                           unidades: String(selectedItem.cantidadUnidades || ''),
+                          codigoBarras: String(selectedItem.codigoBarras || ''),
                         });
                         setIsModalVisible(false);
                         setIsEditModalVisible(true);
                       }} />
+                      <AppButton size="sm" variant="success" icon="barcode" title="ESCANEAR" onPress={() => { setIsModalVisible(false); openScanner('assign', selectedItem.id); }} />
                     </ButtonRow>
                   </View>
 
@@ -697,6 +851,10 @@ const InventoryScreen = ({ navigation }) => {
                     <View style={styles.detailRow}>
                       <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Unidades totales:</Text>
                       <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.detailValue, { color: colors.text.primary }]}>{selectedItem.cantidadUnidades || 0} und</Text>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Código de barras:</Text>
+                      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.detailValue, { color: colors.text.primary }]}>{selectedItem.codigoBarras || '—'}</Text>
                     </View>
                     <View style={styles.detailRow}>
                       <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Entradas totales:</Text>
@@ -930,6 +1088,23 @@ const InventoryScreen = ({ navigation }) => {
                         </TouchableOpacity>
                       ))
                     }
+                  </View>
+                </View>
+
+                <View style={styles.formGroup}>
+                  <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>CÓDIGO DE BARRAS (OPCIONAL)</Text>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <TextInput
+                      style={[styles.modalInput, { flex: 1, color: colors.text.primary, borderColor: colors.border }]}
+                      placeholder="Escanea o escribe el código"
+                      placeholderTextColor={colors.textSecondary}
+                      value={newItem.codigoBarras}
+                      onChangeText={(val) => setNewItem(prev => ({ ...prev, codigoBarras: val }))}
+                      autoCapitalize="none"
+                    />
+                    <TouchableOpacity onPress={() => openScanner('new')} style={{ backgroundColor: colors.primary, borderRadius: 12, paddingHorizontal: 14, justifyContent: 'center', alignItems: 'center' }}>
+                      <FontAwesome5 name="barcode" size={18} color="#FFF" />
+                    </TouchableOpacity>
                   </View>
                 </View>
 
