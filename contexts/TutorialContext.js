@@ -34,6 +34,8 @@ const defaultValue = {
   registerAction: noop,
   unregisterAction: noop,
   runAction: () => false,
+  interactionSeq: 0,
+  notifyInteraction: noop,
   startTour: noop,
   stopTour: noop,
   completeTour: noop,
@@ -84,6 +86,14 @@ export const TutorialProvider = ({ children }) => {
     } catch {
       return false;
     }
+  }, []);
+
+  // Interaccion real del cliente con un control (pasos interactivos):
+  // las pantallas llaman notifyInteraction() al ejecutar la accion y
+  // el overlay avanza solo. Sin interaccion, el paso no avanza.
+  const [interactionSeq, setInteractionSeq] = useState(0);
+  const notifyInteraction = useCallback(() => {
+    setInteractionSeq((s) => s + 1);
   }, []);
 
   const measureTarget = useCallback((id) => new Promise((resolve) => {
@@ -188,6 +198,8 @@ export const TutorialProvider = ({ children }) => {
     registerAction,
     unregisterAction,
     runAction,
+    interactionSeq,
+    notifyInteraction,
     startTour,
     stopTour,
     completeTour,
@@ -197,6 +209,7 @@ export const TutorialProvider = ({ children }) => {
   }), [
     active, steps, index, skipFromIndex,
     registerTarget, unregisterTarget, registerAction, unregisterAction, runAction,
+    interactionSeq, notifyInteraction,
     startTour, stopTour,
     completeTour, next, prev, measureTarget,
   ]);

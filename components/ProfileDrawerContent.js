@@ -24,7 +24,7 @@ const ProfileDrawerContent = (props) => {
   const totalItems = getTotalItems();
   const insets = useSafeAreaInsets();
   const topBleed = Platform.OS === 'web' ? 0 : (insets.top || 0);
-  const { registerTarget, unregisterTarget } = useTutorial();
+  const { registerTarget, unregisterTarget, notifyInteraction } = useTutorial();
   const tourProfileRef = useRef(null);
   const tourMenuRef = useRef(null);
   const tourOpenRef = useRef(null);
@@ -51,19 +51,20 @@ const ProfileDrawerContent = (props) => {
   const isStaff = isCocina || isDelivery || isMesero || isAdmin || isOwner;
 
   // Abierto/cerrado del local (debajo del ID): MISMO mecanismo que el
-  // switch de Gestion. Encender NO fuerza apertura: manda el horario
-  // configurado en el servidor; apagar guarda el cierre manual de
-  // emergencia. Solo personal fuera del modo cliente puede operarlo;
-  // el cliente solo ve el estado calculado.
+  // switch de Gestion, guardado en el servidor tras exito. Apagar =
+  // cerrado ya; encender = abierto ya (apertura manual). Sin tocarlo,
+  // manda el horario del servidor. Opera el Owner siempre y el personal
+  // fuera del modo cliente; el cliente solo ve el estado calculado.
   const [isSavingOpen, setIsSavingOpen] = useState(false);
   const isOpenNow = evalBusinessOpen(businessInfo);
-  const canToggleOpen = isStaff && !isClientMode && !isSavingOpen;
+  const canShowOpenSwitch = isOwner || (isStaff && !isClientMode);
+  const canToggleOpen = canShowOpenSwitch && !isSavingOpen;
 
   const handleToggleOpen = async (newValue) => {
     if (!canToggleOpen) return;
     setIsSavingOpen(true);
     try {
-      const updatedInfo = { ...businessInfo, closed: !newValue, aperturaManual: false };
+      const updatedInfo = { ...businessInfo, closed: !newValue, aperturaManual: newValue };
       const res = await saveBusinessInfo(updatedInfo);
       if (res && res.success) {
         updateBusinessInfo?.(updatedInfo);
@@ -110,6 +111,7 @@ const ProfileDrawerContent = (props) => {
   };
 
   const navigate = (screen) => {
+    notifyInteraction();
     props.navigation.navigate('MainTabs', { screen });
     props.navigation.closeDrawer();
   };
@@ -342,6 +344,9 @@ const ProfileDrawerContent = (props) => {
 
           {/* Abierto/Cerrado del local: estado calculado por horario del
               servidor; el switch solo opera el cierre manual (staff). */}
+          {/* Abierto/Cerrado del local: NUNCA visible para el cliente.
+              Solo Owner (siempre) y personal fuera del modo cliente lo ven. */}
+          {canShowOpenSwitch ? (
           <View
             ref={tourOpenRef}
             collapsable={false}
@@ -376,6 +381,7 @@ const ProfileDrawerContent = (props) => {
               thumbColor="#FFF"
             />
           </View>
+          ) : null}
         </LinearGradient>
 
 

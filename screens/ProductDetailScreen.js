@@ -71,7 +71,7 @@ const ProductDetailScreen = ({ navigation, route }) => {
   const { toggleFavorite, isFavorite } = useFavorites();
   const { products, isEditorMode } = useProducts();
   const { username, email, isClientMode, role } = useUser();
-  const { registerTarget: registerTourTarget, unregisterTarget: unregisterTourTarget } = useTutorial();
+  const { registerTarget: registerTourTarget, unregisterTarget: unregisterTourTarget, notifyInteraction: notifyTourInteraction } = useTutorial();
   const tourAddRef = useRef(null);
 
   useEffect(() => {
@@ -218,6 +218,7 @@ const ProductDetailScreen = ({ navigation, route }) => {
   }, [quantity, finalPrice]);
 
   const handleAddToCart = useCallback(() => {
+    notifyTourInteraction();
     const isActuallyPreOrder = !!isPreOrder || isClosed;
     
     if (isInCart && hasChanges) {

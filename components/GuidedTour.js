@@ -28,7 +28,7 @@ const AnimatedRect = Animated.createAnimatedComponent(Rect);
 const GuidedTour = () => {
   const {
     active, steps, index, skipFromIndex,
-    next, prev, stopTour, completeTour, measureTarget, runAction,
+    next, prev, stopTour, completeTour, measureTarget, runAction, interactionSeq,
   } = useTutorial();
   const {
     businessInfo, cart = [], addToCart, removeFromCart, updateCartItemQuantity,
@@ -51,11 +51,32 @@ const GuidedTour = () => {
   const cartFnsRef = useRef({});
   cartFnsRef.current = { addToCart, removeFromCart, updateCartItemQuantity };
 
+  const tourCartSnapshotRef = useRef(null);
+
+  const snapshotTourCart = () => {
+    const map = {};
+    (cartRef.current || []).forEach((i) => {
+      if (i.cartItemId) map[i.cartItemId] = i.quantity || 0;
+    });
+    tourCartSnapshotRef.current = map;
+  };
+
   const cleanupDemo = () => {
+    const fns = cartFnsRef.current || {};
+    const snap = tourCartSnapshotRef.current;
+    if (snap) {
+      (cartRef.current || []).forEach((item) => {
+        if (!item.cartItemId) return;
+        const before = snap[item.cartItemId] || 0;
+        if (item.quantity === before) return;
+        if (before > 0) fns.updateCartItemQuantity?.(item.cartItemId, before);
+        else fns.removeFromCart?.(item.cartItemId);
+      });
+      tourCartSnapshotRef.current = null;
+    }
     const demo = demoRef.current;
     if (!demo) return;
     demoRef.current = null;
-    const fns = cartFnsRef.current || {};
     const item = (cartRef.current || []).find((i) => i.cartItemId === demo.cartItemId);
     if (!item) return;
     if (demo.beforeQty > 0) fns.updateCartItemQuantity?.(demo.cartItemId, demo.beforeQty);
@@ -72,10 +93,22 @@ const GuidedTour = () => {
     cartFnsRef.current.addToCart?.({ ...product, quantity: 1, orderNote: '' });
   };
 
+  const prevActiveRef = useRef(false);
   useEffect(() => {
-    if (active) return;
+    const wasActive = prevActiveRef.current;
+    prevActiveRef.current = active;
+    if (active && !wasActive) {
+      snapshotTourCart();
+      return;
+    }
+    if (active || !wasActive) return;
     cleanupDemo();
     try { runAction('close-drawer'); } catch {}
+    // Salida por auto-salto/fallo tambien vuelve a Inicio: nunca dejar
+    // al cliente atrapado en una pantalla del tour sin tarjeta visible.
+    try {
+      navigateRoot('Main', { screen: 'MainTabs', params: { screen: 'InicioTab' } });
+    } catch {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
@@ -92,6 +125,7 @@ const GuidedTour = () => {
     let alive = true;
     let timer = null;
     setRect(null);
+    setTooltipH(0);
 
     // Paso multitapantalla: navegar/actuar primero, medir despues.
     if (step.route) {
@@ -117,7 +151,8 @@ const GuidedTour = () => {
       if (!alive) return;
       const r = await measureTarget(step.target);
       if (!alive) return;
-      if (r && r.width >= 4 && r.height >= 4) {
+      const inView = r && r.width >= 4 && r.height >= 4 && r.x > -80 && r.y > -80 && r.x < width && r.y < height;
+      if (inView) {
         setRect(r);
         return;
       }
@@ -135,7 +170,7 @@ const GuidedTour = () => {
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, [active, step, index, steps.length, measureTarget, next, stopTour, runAction]);
+  }, [active, step, index, steps.length, measureTarget, next, stopTour, runAction, width, height]);
 
   useEffect(() => {
     if (!active || !rect) return;
@@ -155,6 +190,24 @@ const GuidedTour = () => {
     };
   }, [active, index, rect, pulse]);
 
+  // Pasos interactivos: avanzan SOLO cuando el cliente ejecuta la
+  // accion real (notifyInteraction desde la pantalla). Al cambiar de
+  // paso se consume la secuencia actual para que la misma accion no
+  // cuente dos veces seguidas.
+  const handledSeqRef = useRef(0);
+  useEffect(() => {
+    handledSeqRef.current = interactionSeq;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index]);
+
+  useEffect(() => {
+    if (!active || !step?.interact) return;
+    if (interactionSeq > 0 && interactionSeq !== handledSeqRef.current) {
+      handledSeqRef.current = interactionSeq;
+      next();
+    }
+  }, [interactionSeq, active, step, next]);
+
   const txt = businessInfo?.texts || {};
 
   const hole = useMemo(() => {
@@ -165,8 +218,8 @@ const GuidedTour = () => {
     return {
       x,
       y,
-      w: Math.min(rect.width + pad * 2, width - x - 6),
-      h: Math.min(rect.height + pad * 2, height - y - 6),
+      w: Math.max(0, Math.min(rect.width + pad * 2, width - x - 6)),
+      h: Math.max(0, Math.min(rect.height + pad * 2, height - y - 6)),
     };
   }, [rect, width, height]);
 
@@ -210,6 +263,9 @@ const GuidedTour = () => {
     ? Math.max(16, Math.min(hole.x + hole.w / 2 - tooltipW / 2, width - tooltipW - 16))
     : (width - tooltipW) / 2;
 
+  // La tarjeta siempre dentro de la ventana (anti-bloqueo visual).
+  const clampedTop = Math.max(safeTop, Math.min(top, Math.max(safeTop, safeBottom - estimatedH)));
+
   const rx = hole ? Math.min(20, hole.h / 2) : 0;
 
   // Onda animada: la capsula crece desde el borde del hueco hacia afuera.
@@ -221,7 +277,16 @@ const GuidedTour = () => {
 
   return (
     <View style={styles.overlay} pointerEvents="box-none">
-      <Pressable style={StyleSheet.absoluteFill} onPress={() => {}} accessible={false} />
+      {step.interact && hole ? (
+        <>
+          <Pressable style={[styles.strip, { top: 0, left: 0, right: 0, height: hole.y }]} onPress={() => {}} accessible={false} />
+          <Pressable style={[styles.strip, { top: hole.y + hole.h, left: 0, right: 0, bottom: 0 }]} onPress={() => {}} accessible={false} />
+          <Pressable style={[styles.strip, { top: hole.y, left: 0, width: hole.x, height: hole.h }]} onPress={() => {}} accessible={false} />
+          <Pressable style={[styles.strip, { top: hole.y, left: hole.x + hole.w, width: Math.max(0, width - hole.x - hole.w), height: hole.h }]} onPress={() => {}} accessible={false} />
+        </>
+      ) : (
+        <Pressable style={StyleSheet.absoluteFill} onPress={() => {}} accessible={false} />
+      )}
 
       <Svg width={width} height={height} style={StyleSheet.absoluteFill} pointerEvents="none">
         <Defs>
@@ -289,7 +354,7 @@ const GuidedTour = () => {
           styles.tooltip,
           {
             left,
-            top,
+            top: clampedTop,
             width: tooltipW,
             backgroundColor: colors.surface,
             borderColor: colors.border,
@@ -345,15 +410,21 @@ const GuidedTour = () => {
               </Text>
             </TouchableOpacity>
           ) : <View />}
-          <TouchableOpacity
-            onPress={isLast ? handleDone : next}
-            style={[styles.nextBtn, { backgroundColor: colors.primary }]}
-            accessibilityRole="button"
-          >
-            <Text style={styles.nextText}>
-              {isLast ? (txt.tourDone || 'Listo') : (txt.tourNext || 'Siguiente')}
+          {step.interact ? (
+            <Text style={[styles.interactHint, { color: colors.primary }]}>
+              {txt.tourInteractHint || 'Toca el control iluminado para continuar'}
             </Text>
-          </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              onPress={isLast ? handleDone : next}
+              style={[styles.nextBtn, { backgroundColor: colors.primary }]}
+              accessibilityRole="button"
+            >
+              <Text style={styles.nextText}>
+                {isLast ? (txt.tourDone || 'Listo') : (txt.tourNext || 'Siguiente')}
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
     </View>
@@ -366,6 +437,8 @@ const styles = StyleSheet.create({
     zIndex: 99999,
     elevation: 99999,
   },
+  strip: { position: 'absolute' },
+  interactHint: { fontSize: 12, fontWeight: '800', textAlign: 'right', flexShrink: 1 },
   tooltip: {
     position: 'absolute',
     borderRadius: 18,

@@ -39,7 +39,7 @@ const CartScreen = ({ navigation }) => {
     paymentType,
     setPaymentType 
   } = useCart();
-  const { registerTarget: registerTourTarget, unregisterTarget: unregisterTourTarget } = useTutorial();
+  const { registerTarget: registerTourTarget, unregisterTarget: unregisterTourTarget, notifyInteraction: notifyTourInteraction } = useTutorial();
   const tourCheckoutRef = useRef(null);
 
   useEffect(() => {
@@ -130,6 +130,7 @@ const CartScreen = ({ navigation }) => {
   }, [clearCart]);
 
   const handleCheckout = useCallback(() => {
+    notifyTourInteraction();
     if (cart.length === 0) {
       showAlert('Carrito vacío', 'Agrega productos al carrito antes de continuar');
       return;

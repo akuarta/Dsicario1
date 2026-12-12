@@ -124,10 +124,10 @@ const GestionScreen = () => {
               onPress={async (newValue) => {
                 setIsSaving(true);
                 try {
-                  // Cierre manual de emergencia: apagado = cerrado.
-                  // Encender no fuerza la apertura si el horario esta
-                  // fuera de su tramo; el horario es la fuente.
-                  const updatedInfo = { ...businessInfo, closed: !newValue, aperturaManual: false };
+                  // Interruptor manual del local: apagar = cerrado ya;
+                  // encender = abierto ya (apertura manual guardada en
+                  // el servidor, hasta volver a apagar).
+                  const updatedInfo = { ...businessInfo, closed: !newValue, aperturaManual: newValue };
                   const res = await saveBusinessInfo(updatedInfo);
                   if (res && res.success) {
                     updateBusinessInfo(updatedInfo);

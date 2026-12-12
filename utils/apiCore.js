@@ -585,9 +585,11 @@ const _inSpan = (openMin, closeMin, curAbsMin) => {
 
 export const evalBusinessOpen = (businessInfo, now = new Date()) => {
   const info = businessInfo || {};
-  // Cierre manual de emergencia (interruptor de Gestion). No existe
-  // "forzar abierto": para abrir manda el horario configurado.
+  // Interruptor manual del local (drawer/Gestion, guardado en servidor):
+  // cerrar manda siempre; abrir manualmente abre aunque el horario este
+  // fuera de tramo. Sin manual, manda el horario configurado.
   if (info.closed === true) return false;
+  if (info.aperturaManual === true) return true;
   const h = normalizeBusinessSchedule(info.horario);
   const dow = now.getDay();
   const curMin = now.getHours() * 60 + now.getMinutes();

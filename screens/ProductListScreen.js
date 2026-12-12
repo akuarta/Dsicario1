@@ -97,7 +97,7 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
 
   // 2. Local State Hooks (Hoisted to top to avoid ReferenceErrors)
   const [searchTerm, setSearchTerm] = useState('');
-  const { registerTarget, unregisterTarget, registerAction, unregisterAction, startTour } = useTutorial();
+  const { registerTarget, unregisterTarget, registerAction, unregisterAction, notifyInteraction, startTour } = useTutorial();
   const tourLogoRef = useRef(null);
   const tourSearchRef = useRef(null);
   const tourFilterRef = useRef(null);
@@ -198,6 +198,7 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
 
   const handleProductPress = useCallback((product) => {
     if (!product) return;
+    notifyInteraction();
     
     // Si estamos en modo sugerencias y es una sugerencia, navegar al detalle
     if (selectedFilter === 'suggestions' && product.isSuggestion) {
@@ -329,21 +330,25 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
           },
           {
             target: 'inicio-buscar',
+            interact: true,
             title: txt.tourSearchTitle || 'Busca tu antojo',
             body: txt.tourSearchBody || 'Toca aqui y escribe el nombre del plato o producto. Tambien puedes revisar todo el catalogo desde Explorar.',
           },
           {
             target: 'inicio-filtros',
+            interact: true,
             title: txt.tourFilterTitle || 'Filtros rapidos',
             body: txt.tourFilterBody || 'Con este boton filtras por categoria, ofertas, recomendados y mas, sin dar vueltas.',
           },
           {
             target: 'inicio-producto',
+            interact: true,
             title: txt.tourProductTitle || 'Toca un producto',
-            body: txt.tourProductBody || 'Cada producto tiene su ficha con fotos, precio y opciones. Siguiente parada: Explorar y la ficha del producto.',
+            body: txt.tourProductBody || 'Toca un producto para abrir su ficha con fotos, precio y opciones.',
           },
           {
             target: 'explorar-buscar',
+            interact: true,
             route: toTabs('ExplorarTab'),
             delay: 700,
             title: txt.tourExploreTitle || 'Explora el catalogo',
@@ -351,6 +356,7 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
           },
           {
             target: 'detalle-agregar',
+            interact: true,
             route: toTabs('ExplorarTab', { screen: 'ProductDetail', params: { product: demoProduct } }),
             delay: 850,
             title: txt.tourDetailTitle || 'La ficha del producto',
@@ -358,11 +364,12 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
           },
           {
             target: 'carrito-checkout',
+            interact: true,
             route: toTabs('CarritoTab'),
             demoProduct,
             delay: 850,
             title: txt.tourDemoCartTitle || 'Tu carrito (ejemplo)',
-            body: txt.tourDemoCartBody || 'Agregamos un producto de ejemplo solo en tu telefono: no se envia a cocina ni al servidor y se quita solo al terminar el tour. Desde aqui continuaras a pagar cuando sea un pedido real.',
+            body: txt.tourDemoCartBody || 'Toca Continuar para ver el pago. El producto de ejemplo es solo local: no se envia a cocina ni al servidor y se quita solo al terminar el tour.',
           },
           {
             target: 'drawer-perfil',
@@ -377,10 +384,11 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
             action: 'open-drawer',
             delay: 450,
             title: txt.tourOpenTitle || 'Abierto o cerrado del local',
-            body: txt.tourOpenBody || 'Este switch, debajo de tu ID, muestra si el local esta abierto segun el horario del servidor. Solo el personal, fuera del modo cliente, puede cambiar el cierre manual; el horario manda.',
+            body: txt.tourOpenBody || 'Este switch, debajo de tu ID, abre o cierra el local al momento y queda guardado en el servidor. Sin tocarlo, manda el horario configurado.',
           },
           {
             target: 'drawer-menu',
+            interact: true,
             action: 'open-drawer',
             delay: 450,
             title: txt.tourMenuTitle || 'Historial, favoritos y mas',
@@ -931,10 +939,10 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
           <View ref={tourSearchRef} collapsable={false} style={{ marginTop: 2, zIndex: 1 }}>
             <SearchBar
               value={searchTerm}
-              onChangeText={setSearchTerm}
+              onChangeText={(value) => { setSearchTerm(value); if (value) notifyInteraction(); }}
               onClear={clearSearch}
               showFilterButton={true}
-              onFilterPress={() => setShowFilters(prev => !prev)}
+              onFilterPress={() => { setShowFilters(prev => !prev); notifyInteraction(); }}
               filterActive={showFilters}
               filterRef={tourFilterRef}
               onMenuPress={() => navigation.openDrawer()}
@@ -1125,9 +1133,9 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
       <View ref={tourExploreRef} collapsable={false} style={styles.headerContainer}>
         <SearchBar
           value={searchTerm}
-          onChangeText={setSearchTerm}
+          onChangeText={(value) => { setSearchTerm(value); if (value) notifyInteraction(); }}
           onClear={clearSearch}
-          onFilterPress={() => setShowFilters(prev => !prev)}
+          onFilterPress={() => { setShowFilters(prev => !prev); notifyInteraction(); }}
           onMenuPress={() => navigation.openDrawer()}
           placeholder="Buscar en DSicario..."
           filterActive={showFilters}

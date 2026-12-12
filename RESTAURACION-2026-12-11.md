@@ -390,10 +390,19 @@ Implementación:
   navegación real (`utils/navigationRef.js`) y abre/cierra el drawer
   con acciones registradas por Inicio.
 - **Switch abierto/cerrado en el drawer (debajo del ID)**: mismo
-  mecanismo que Gestión — `evalBusinessOpen` (horario del servidor
-  manda; encender no fuerza apertura) y cierre manual guardado con
-  `saveBusinessInfo` solo tras éxito del servidor. Visible para todos
-  como estado; operable solo por personal fuera del modo cliente.
+  mecanismo que Gestión — `evalBusinessOpen`: sin manual manda el
+  horario del servidor; encender guarda apertura manual en el servidor
+  (abre ya, hasta volver a apagar) y apagar guarda cierre manual;
+  ambos solo tras éxito de `saveBusinessInfo`. **Nunca se muestra al
+  cliente**: solo lo ven el Owner (siempre) y el personal fuera del
+  modo cliente; el tour lo alumbra solo cuando el switch es visible.
+- **Tour interactivo**: los pasos clave se completan tocando el control
+  real (el hueco deja pasar el toque; fuera del hueco el overlay
+  bloquea). Al terminar/saltar se restaura el carrito previo al tour.
+  El switch de abierto/cerrado es excepción: se alumbra sin pulsarlo.
+- **Guía anti-bloqueo**: el overlay valida que el control medido esté
+  dentro de la ventana; si no aparece, salta el paso y al salir el tour
+  siempre vuelve a Inicio (nunca deja la pantalla oscura sin tarjeta).
 - **Pedido de demostración local**: agrega un producto de ejemplo solo
   en el carrito del teléfono (sin GAS/Supabase, sin cocinar nada) y se
   quita solo al terminar/saltar el tour. No toca los flujos R1/R2.
