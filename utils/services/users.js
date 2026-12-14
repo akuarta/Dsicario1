@@ -155,6 +155,25 @@ export const setUserOnlineStatus = async (correctUserId, isOnline, email = null,
 
 export const saveUser = async (userData) => {
   try {
+    // Una persona = una fila por correo (R13): buscar la fila existente
+    // y actualizar ESA misma, nunca crear otra con el mismo correo.
+    const emailNorm = String(userData.email || userData.emailuser || userData.EmailUser || userData.Email || userData.correo || '').trim().toLowerCase();
+    if (emailNorm) {
+      const existing = (apiCache.users?.data || []).find((u) =>
+        String(getRobustProp(u, 'EmailUser') || getRobustProp(u, 'Email') || getRobustProp(u, 'Correo') || '').trim().toLowerCase() === emailNorm
+      );
+      if (existing) {
+        const existingId = getRobustProp(existing, 'ID_User') || getRobustProp(existing, 'ID_Usuario') || '';
+        userData = { ...existing, ...userData };
+        if (existingId) {
+          userData.ID_User = existingId;
+          userData.id_user = existingId;
+          userData.id = existingId;
+        }
+      }
+      userData.email = emailNorm;
+      userData.emailuser = emailNorm;
+    }
     let finalUserType = userData.id_usertype || userData.ID_UserType;
     if (!finalUserType) {
       const role = (userData.usertype || userData.UserType || userData.role || 'Cliente').toLowerCase();

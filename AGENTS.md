@@ -190,3 +190,11 @@ pantalla, es un bug de esta regla: se mueve a datos del servidor
 Excepción única: textos puramente estructurales sin significado de
 negocio (p. ej. el nombre técnico de un botón genérico “Aceptar”)
 pueden vivir en el código; todo lo demás, a datos.
+
+R13. **Una persona = una fila en Usuarios por correo.** Nunca se
+crea una fila nueva si el correo ya existe en la hoja: todo guardado
+de sesión, rol o perfil busca primero la fila por correo (normalizado)
+y actualiza esa misma, conservando su `ID_User`. Al leer usuarios se
+deduplica por correo conservando la mejor fila (rol de personal, en
+línea, activa). Duplicar filas rompe la persistencia de la R5 (la
+misma cuenta con IDs distintos puede heredar modos/roles ajenos).
