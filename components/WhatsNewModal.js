@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Modal, ScrollView } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useCart } from '../contexts/AppContext';
 import { useThemeMode } from '../contexts/ThemeContext';
+import { useTutorial } from '../contexts/TutorialContext';
 import { getThemeColors, spacing, shadows } from '../theme/theme';
 import UpdateService from '../utils/UpdateService';
 import AppButton from './ui/AppButton';
@@ -15,19 +16,30 @@ const WhatsNewModal = () => {
   const { darkMode } = useThemeMode();
   const colors = getThemeColors(darkMode);
   const { businessInfo } = useCart() || {};
+  const { active: tourActive } = useTutorial();
   const txt = businessInfo?.texts || {};
   const [info, setInfo] = useState(null);
+  const pendingRef = useRef(null);
 
   useEffect(() => {
     let alive = true;
     (async () => {
       const data = await UpdateService.checkWhatsNew().catch(() => null);
-      if (alive && data) setInfo(data);
+      if (alive && data) pendingRef.current = data;
     })();
     return () => { alive = false; };
   }, []);
 
+  // Si el tour esta activo, las Novedades esperan y salen al terminar:
+  // nunca se montan dos modales a la vez sobre la misma pantalla.
+  useEffect(() => {
+    if (!tourActive && pendingRef.current && !info) {
+      setInfo(pendingRef.current);
+    }
+  }, [tourActive, info]);
+
   const close = async () => {
+    pendingRef.current = null;
     setInfo(null);
     await UpdateService.markWhatsNewSeen().catch(() => {});
   };
