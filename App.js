@@ -20,6 +20,7 @@ import RiderProposalOverlay from './components/RiderProposalOverlay';
 import BrowserNotificationBanner from './components/BrowserNotificationBanner';
 import { TutorialProvider } from './contexts/TutorialContext';
 import GuidedTour from './components/GuidedTour';
+import WhatsNewModal from './components/WhatsNewModal';
 import { detectInstallKind } from './utils/tutorialStorage';
 
 // Reanimated 3 Web fix
@@ -80,6 +81,7 @@ const AppContent = () => {
                       <RiderProposalOverlay />
                       <BrowserNotificationBanner />
                       <GuidedTour />
+                      <WhatsNewModal />
                     </TutorialProvider>
                   </OrderProvider>
                 </CartProvider>

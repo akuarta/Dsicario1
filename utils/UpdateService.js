@@ -4,16 +4,53 @@ import Constants from 'expo-constants';
 import * as Linking from 'expo-linking';
 import * as IntentLauncher from 'expo-intent-launcher';
 import NotificationService from './notificationService';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert, Platform } from 'react-native';
 
 const APP_CONFIG_COLLECTION = 'app_config';
 const VERSION_CONTROL_DOC = 'version_control';
+const LAST_SEEN_VERSION_KEY = '@dsicario_last_seen_version';
+// Base de comparacion la primera vez que corre esta funcion: las apps
+// instaladas venian de 1.2.2 (no guardaban version vista).
+const WHATSNEW_BASELINE = '1.2.2';
+
+const currentAppVersion = () =>
+  Constants.expoConfig?.version || Constants.manifest?.version || '1.0.0';
 
 /**
  * UpdateService
  * Compara la versión local con la de Firestore y avisa si hay actualización.
  */
 export const UpdateService = {
+  /**
+   * Novedades tras actualizar: si la version actual difiere de la ultima
+   * vista, devuelve las notas de la version (Firestore) para mostrar el
+   * modal de "Novedades" una sola vez. Null si no toca mostrarlo.
+   */
+  checkWhatsNew: async () => {
+    try {
+      const currentVersion = currentAppVersion();
+      const lastSeen = await AsyncStorage.getItem(LAST_SEEN_VERSION_KEY);
+      const previous = lastSeen || WHATSNEW_BASELINE;
+      if (previous === currentVersion) return null;
+      const docRef = doc(db, APP_CONFIG_COLLECTION, VERSION_CONTROL_DOC);
+      const docSnap = await getDoc(docRef);
+      if (!docSnap.exists()) return null;
+      const data = docSnap.data();
+      const notes = String(data?.release_notes || '').trim();
+      return { version: currentVersion, notes };
+    } catch (e) {
+      console.log('[UpdateService] Sin novedades para mostrar:', e?.message || e);
+      return null;
+    }
+  },
+
+  markWhatsNewSeen: async () => {
+    try {
+      await AsyncStorage.setItem(LAST_SEEN_VERSION_KEY, currentAppVersion());
+    } catch {}
+  },
+
   /**
    * Checks if a new version is available in Firestore.
    * @param {boolean} showAlways - If true, shows an alert even if up to date.
