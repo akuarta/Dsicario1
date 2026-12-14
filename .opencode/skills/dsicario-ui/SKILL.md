@@ -80,3 +80,50 @@ import ButtonRow from '../components/ui/ButtonRow';
 - [ ] Estados con la misma altura: cargando = spinner del mismo botón.
 - [ ] Colores semánticos por acción (no inventar hex sueltos).
 - [ ] Verificado en web (Metro) **y** en teléfono dev (ambas apps).
+
+## Sistema de diseño DSicario (fuente única, no prompts sueltos)
+
+> Lección aplicada (video de @geradevtech): la app no necesita
+> prompts nuevos por pantalla, necesita este sistema. Antes de tocar
+> UI: leer esta sección + los tokens. Nada de colores/tamaños inventados.
+
+### Paleta (`constants/Colors.js`, vía `getThemeColors(darkMode)`)
+
+| Rol | Claro | Oscuro | Uso |
+|---|---|---|---|
+| primary | `#A80015` | `#C90A2A` | Marca, headers rojos, acciones principales |
+| secondary/warning | `#FF9500` | `#FF9500` | Atención, pre-orden, listo para recoger |
+| success | `#34C759` | `#34C759` | Confirmar, disponible, éxito |
+| error | `#FF3B30` | `#FF3B30` | Cancelar/eliminar, alertas, retrasos |
+| background | `#F2F2F7` | `#121212` | Fondo de pantalla |
+| surface/card | `#FFFFFF` | `#121212`/`#1C1C1E` | Tarjetas y paneles |
+| text.primary | `#000000` | `#FFFFFF` | Títulos y cuerpo |
+| text.secondary | `#3C3C43` | `#D1D1D6` | Secundario |
+| text.light | `#8E8E93` | `#8E8E93` | Terciario/disabled suave |
+| border | `#C7C7CC` | `#2C2C2E` | Bordes y divisores |
+
+### Patrones (usarlos tal cual, no reinventar)
+
+- **Header rojo de marca:** fondo `primary`, título blanco en negrita.
+  Inicio de catálogo: logo a sangre sobre el rojo + buscador debajo
+  (sin caja blanca). El header se ve **igual en web y móvil**: las
+  ramas por plataforma solo ajustan safe-area/scroll, nunca el diseño.
+- **Header glass** (`CustomHeader`): cristal translúcido + blur,
+  logo centrado, botones laterales circulares de 36 px. Variante
+  `overlay` flota sobre foto (ficha de producto) en ambas plataformas.
+- **Tab bar flotante:** píldora glass inferior, activa en `primary`
+  llena; el contenido lleva paddingBottom para no quedar tapado.
+- **Tarjetas:** `surface` + borde `border` + radio 20 (pedidos) o
+  `borders.radius.lg`, sombra `shadows.medium`. Estados con color
+  semántico del token, nunca hex nuevo.
+- **Botones:** ver la regla de arriba (`ButtonRow` + `AppButton`).
+- **Textos visibles:** siempre desde el servidor (`businessInfo.texts`,
+  R12); el sistema solo define estructura/estilos, nunca el copy.
+
+### Checklist de sistema (antes de entregar)
+
+- [ ] ¿Usa tokens de `theme`/`Colors`? Sin hex nuevos.
+- [ ] ¿Header/tarjeta/botones siguen los patrones de arriba?
+- [ ] ¿Web y móvil se ven iguales en ese componente? (captura web)
+- [ ] ¿Textos nuevos vienen del servidor o quedan como fallback R12?
+- [ ] ¿360 dp sin desbordes y con ButtonRow centrado?
