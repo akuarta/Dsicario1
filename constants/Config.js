@@ -4,7 +4,7 @@
 
 export const CONFIG = {
   // Google Apps Script Master URL
-  GAS_API_URL: 'https://script.google.com/macros/s/AKfycbx-cg8ZS43MT27H3Rx9wUzvj3EBMlPu3dvNLdNicwf-MwG0USA4NNq-wp2sXiMghQW8/exec',
+  GAS_API_URL: 'https://script.google.com/macros/s/AKfycbyRC-Iu2QT1ZFQmYfwOPvAO_RIVuNo7TO_h3rcRtKa1eNX2aW8frhapjUN3ahD7chEh/exec',
 
   // Transporte de datos: 'supabase' = primario (REST), Google = respaldo
   // (espejo en escrituras + fallback si Supabase falla). 'sheets' = solo Google.
