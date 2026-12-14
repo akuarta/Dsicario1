@@ -155,7 +155,7 @@ export const setUserOnlineStatus = async (correctUserId, isOnline, email = null,
 
 export const saveUser = async (userData) => {
   try {
-    // Una persona = una fila por correo (R13): buscar la fila existente
+    // Una persona = una fila por correo (R5): buscar la fila existente
     // y actualizar ESA misma, nunca crear otra con el mismo correo.
     const emailNorm = String(userData.email || userData.emailuser || userData.EmailUser || userData.Email || userData.correo || '').trim().toLowerCase();
     if (emailNorm) {

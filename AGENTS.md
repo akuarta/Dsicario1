@@ -106,7 +106,13 @@ modulados e independientes: no se liga un rol con otro rol. La
 persistencia es fundamental en la aplicación: cuando salga de un
 rol no vuelvo a entrar en él, y si el teléfono se cae o se apaga,
 cuando vuelva a entrar la aplicación debe mostrar el rol
-persistente, así como su pedido y sus tareas.
+persistente, así como su pedido y sus tareas. Una persona es una
+sola fila en Usuarios por correo: todo guardado de sesión, rol o
+perfil busca primero la fila por correo (normalizado) y actualiza
+esa misma conservando su `ID_User`; nunca se crea otra fila para la
+misma cuenta (al leer se deduplica por correo conservando la mejor
+fila). Duplicar filas rompe esta persistencia: la misma cuenta con
+IDs distintos puede heredar modos/roles ajenos.
 
 R6. **Todo el proyecto en GitHub (akuarta/Dsicario1), con la base de
 datos actualizada por completo.** Todo el proyecto debe estar en
@@ -191,10 +197,4 @@ Excepción única: textos puramente estructurales sin significado de
 negocio (p. ej. el nombre técnico de un botón genérico “Aceptar”)
 pueden vivir en el código; todo lo demás, a datos.
 
-R13. **Una persona = una fila en Usuarios por correo.** Nunca se
-crea una fila nueva si el correo ya existe en la hoja: todo guardado
-de sesión, rol o perfil busca primero la fila por correo (normalizado)
-y actualiza esa misma, conservando su `ID_User`. Al leer usuarios se
-deduplica por correo conservando la mejor fila (rol de personal, en
-línea, activa). Duplicar filas rompe la persistencia de la R5 (la
-misma cuenta con IDs distintos puede heredar modos/roles ajenos).
+
