@@ -888,18 +888,10 @@ export const DataSyncProvider = ({ children }) => {
     mountedRef.current = true;
     syncAllData();
     
-    const SYNC_INTERVAL_MS = 60000;
-    let appState = AppState.currentState;
-    const interval = setInterval(() => {
-      // En segundo plano NO sondear: el sistema mata el proceso por
-      // CPU/memoria. Al volver a activo sincroniza el listener de abajo.
-      if (appState === 'active' && mountedRef.current && autoSyncRef.current) {
-        syncAllData();
-      }
-    }, SYNC_INTERVAL_MS);
-
+    // Sin sondeo periodico (nada de cada 10s/60s): se sincroniza al
+    // abrir la app y cada vez que vuelve al frente (listener de abajo).
+    // Sondear en segundo plano hacia que el sistema matara el proceso.
     const handleAppStateChange = (nextState) => {
-      appState = nextState;
       if (nextState === 'active' && mountedRef.current && autoSyncRef.current) {
         syncAllData();
       }
@@ -915,7 +907,6 @@ export const DataSyncProvider = ({ children }) => {
 
     return () => {
       mountedRef.current = false;
-      clearInterval(interval);
       subscription.remove();
       if (typeof unsubFCM === 'function') unsubFCM();
     };

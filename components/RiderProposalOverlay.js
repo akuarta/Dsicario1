@@ -135,8 +135,8 @@ const RiderProposalOverlay = () => {
     const riderIdResolved = userId;
     console.log('[Overlay] Usando riderId directo:', riderIdResolved);
 
-    const poll = async () => {
-      if (AppState.currentState !== 'active') return;
+    const poll = async (force = false) => {
+      if (!force && AppState.currentState !== 'active') return;
       try {
         const orders = await fetchRiderOrders(riderIdResolved, false);
 
@@ -243,11 +243,11 @@ const RiderProposalOverlay = () => {
       } catch (e) { console.warn('[Overlay Poll]', e.message); }
     };
 
-    poll();
-    pollRef.current = setInterval(poll, 10000);
+    poll(true);
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') poll(true); });
 
     return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
+      sub.remove();
     };
   }, [isRider, userId, activeStaffMode]);
 
