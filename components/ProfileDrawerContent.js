@@ -1,6 +1,6 @@
 import { showAlert } from '../utils/showAlert';
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Image, Switch, ActivityIndicator, Linking } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Image, Switch, ActivityIndicator } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
@@ -185,16 +185,6 @@ const ProfileDrawerContent = (props) => {
       title: 'Configuraciones',
       icon: 'cog',
       onPress: () => navigate('Configuracion'),
-    },
-    {
-      id: 18,
-      title: businessInfo?.texts?.tiktokLabel || 'TikTok',
-      icon: 'tiktok',
-      onPress: () => {
-        const url = businessInfo?.texts?.tiktokUrl || 'https://www.tiktok.com/@akuarta_radioshow';
-        Linking.openURL(url).catch(() => console.warn('[Drawer] TikTok no disponible'));
-        props.navigation.closeDrawer();
-      },
     },
     {
       id: 6,
