@@ -889,13 +889,17 @@ export const DataSyncProvider = ({ children }) => {
     syncAllData();
     
     const SYNC_INTERVAL_MS = 60000;
+    let appState = AppState.currentState;
     const interval = setInterval(() => {
-      if (mountedRef.current && autoSyncRef.current) {
+      // En segundo plano NO sondear: el sistema mata el proceso por
+      // CPU/memoria. Al volver a activo sincroniza el listener de abajo.
+      if (appState === 'active' && mountedRef.current && autoSyncRef.current) {
         syncAllData();
       }
-    }, SYNC_INTERVAL_MS); 
+    }, SYNC_INTERVAL_MS);
 
     const handleAppStateChange = (nextState) => {
+      appState = nextState;
       if (nextState === 'active' && mountedRef.current && autoSyncRef.current) {
         syncAllData();
       }

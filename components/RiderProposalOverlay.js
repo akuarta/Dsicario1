@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   Modal, View, Text, TouchableOpacity,
-  ActivityIndicator, StyleSheet, Platform, Vibration
+  ActivityIndicator, StyleSheet, Platform, Vibration, AppState
 } from 'react-native';
 import { useUser } from '../contexts/UserContext';
 import { useCart } from '../contexts/AppContext';
@@ -136,6 +136,7 @@ const RiderProposalOverlay = () => {
     console.log('[Overlay] Usando riderId directo:', riderIdResolved);
 
     const poll = async () => {
+      if (AppState.currentState !== 'active') return;
       try {
         const orders = await fetchRiderOrders(riderIdResolved, false);
 
