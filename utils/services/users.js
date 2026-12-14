@@ -28,6 +28,29 @@ export const blacklistUser = async (emailOrId) => {
 /**
  * Fetch all users
  */
+// Sin duplicados por correo (la hoja acumula una fila por cada guardado
+// de sesion): se conserva la mejor fila (rol staff, en linea, activa, con ID).
+const dedupeUsuarios = (rows) => {
+  const score = (u) => {
+    const r = String(getRobustProp(u, 'UserType') || getRobustProp(u, 'Rol') || '').toLowerCase();
+    const staff = ['admin', 'owner', 'administrador', 'cocina', 'cosina', 'cocinero', 'mesero', 'delivery', 'repartidor', 'rider'].some((k) => r.includes(k)) ? 3 : 0;
+    const online = ['true', 'si', 'sí', '1'].includes(String(getRobustProp(u, 'Online?') || '').toLowerCase().trim()) ? 2 : 0;
+    const activo = ['true', 'si', 'sí', '1'].includes(String(getRobustProp(u, 'activo?') || getRobustProp(u, 'Activo?') || '').toLowerCase().trim()) ? 1 : 0;
+    const conId = getRobustProp(u, 'ID_User') ? 1 : 0;
+    return staff + online + activo + conId;
+  };
+  const byKey = new Map();
+  for (const u of rows || []) {
+    const email = String(getRobustProp(u, 'EmailUser') || getRobustProp(u, 'Email') || getRobustProp(u, 'Correo') || '').trim().toLowerCase();
+    const id = String(getRobustProp(u, 'ID_User') || getRobustProp(u, 'ID_Usuario') || getRobustProp(u, 'id') || '').trim().toLowerCase();
+    const key = email || id || String(getRobustProp(u, 'NombreUser') || '').trim().toLowerCase();
+    if (!key) continue;
+    const prev = byKey.get(key);
+    if (!prev || score(u) > score(prev)) byKey.set(key, u);
+  }
+  return Array.from(byKey.values());
+};
+
 export const fetchAllUsers = async () => {
   try {
     const now = Date.now();
@@ -36,7 +59,7 @@ export const fetchAllUsers = async () => {
     }
     const data = await fetchWholeData(false, false);
     if (data) {
-      const result = resolveSheetData(data, 'Usuarios');
+      const result = dedupeUsuarios(resolveSheetData(data, 'Usuarios'));
       if (result.length > 0) {
         apiCache.users = { data: result, timestamp: now };
         return result;
@@ -44,7 +67,7 @@ export const fetchAllUsers = async () => {
     }
     const response = await fetch(`${CONFIG.GAS_API_URL}?sheet=Usuarios`, { redirect: 'follow' });
     const responseData = await response.json();
-    const result = resolveSheetData(responseData, 'Usuarios');
+    const result = dedupeUsuarios(resolveSheetData(responseData, 'Usuarios'));
     apiCache.users = { data: result, timestamp: now };
     return result;
   } catch (error) {
