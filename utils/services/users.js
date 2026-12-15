@@ -100,6 +100,9 @@ export const fetchUserRoleByEmail = async (email) => {
         return { notFound: true, roleCounts: roleCounts };
     }
 
+    const boolOf = (v) => v === true || ['true', 'si', 'sí', '1', 'yes'].includes(String(v ?? '').toLowerCase().trim());
+    const disponibleTrabajo = boolOf(getRobustProp(user, 'Disponible_Trabajo') || getRobustProp(user, 'disponible_trabajo'));
+
     return {
       id: getRobustProp(user, 'ID_User') || getRobustProp(user, 'ID_Usuario') || getRobustProp(user, 'id_user') || getRobustProp(user, 'id') || '',
       userTypeId: getRobustProp(user, 'ID_UserType') || getRobustProp(user, 'UserTypeId') || '',
@@ -109,6 +112,8 @@ export const fetchUserRoleByEmail = async (email) => {
       telefono: getRobustProp(user, 'TelefonoUser') || getRobustProp(user, 'Telefono') || '',
       activo: getRobustProp(user, 'activo?') === 'TRUE' || getRobustProp(user, 'activo?') === true || getRobustProp(user, 'Activo?') === 'TRUE',
       online: getRobustProp(user, 'Online?') === 'TRUE' || getRobustProp(user, 'Online?') === true,
+      disponibleTrabajo,
+      ultimaConexion: getRobustProp(user, 'Ultima_Conexion') || getRobustProp(user, 'ultima_conexion') || '',
       metodos_pago: getRobustProp(user, 'Metodos_Pago') || '',
       roleCounts: roleCounts // Pasamos los conteos al contexto
     };
@@ -118,28 +123,58 @@ export const fetchUserRoleByEmail = async (email) => {
   }
 };
 
+/**
+ * Resuelve la identidad real de la persona en la hoja Usuarios sin crear
+ * filas nuevas: prefiere el correo (R5) y toma ID/nombre de la caché
+ * cuando el llamador solo tiene un UID de Firebase.
+ */
+const presenceIdentity = (id, email) => {
+  const emailNorm = String(email || '').trim().toLowerCase();
+  const idRaw = String(id || '').trim();
+  const rows = apiCache.users?.data || [];
+  const cached = rows.find((u) => {
+    const e = String(getRobustProp(u, 'EmailUser') || getRobustProp(u, 'Email') || getRobustProp(u, 'Correo') || '').trim().toLowerCase();
+    const uid = String(getRobustProp(u, 'ID_User') || getRobustProp(u, 'ID_Usuario') || getRobustProp(u, 'id_user') || '').trim().toLowerCase();
+    return (emailNorm && e === emailNorm) || (idRaw && uid === idRaw.toLowerCase());
+  });
+  const cachedId = String(
+    getRobustProp(cached, 'ID_User') || getRobustProp(cached, 'ID_Usuario') || getRobustProp(cached, 'id_user') || ''
+  ).trim();
+  const cachedName = String(
+    getRobustProp(cached, 'NombreUser') || getRobustProp(cached, 'Nombre') || getRobustProp(cached, 'username') || ''
+  ).trim();
+  // Un UID de Firebase (largo) no es el ID_User de la hoja.
+  const usableId = idRaw && idRaw.length <= 24 ? idRaw : cachedId;
+  return { emailNorm, id: usableId, name: cachedName };
+};
+
 export const setUserOnlineStatus = async (correctUserId, isOnline, email = null, name = null) => {
   console.log(`[USER_PRESENCE] 🚀 Iniciando setUserOnlineStatus: UserId=${correctUserId}, Online=${isOnline}, Email=${email}, Name=${name}`);
 
-  if (!correctUserId && !email) return { success: false };
+  const identity = presenceIdentity(correctUserId, email);
+  if (!identity.emailNorm && !identity.id) return { success: false };
   
   try {
+    // El latido es de cualquier persona (no solo riders). Se actualiza
+    // por correo cuando existe (R5: una persona = una fila) y se guarda
+    // la hora para que el Owner pueda distinguir señal reciente de una
+    // sesión vieja que quedó en TRUE.
     const payload = {
       action: "UPSERT",
       sheet: "Usuarios",
-      idField: "ID_User",
+      idField: identity.emailNorm ? "EmailUser" : "ID_User",
       data: {
-        'ID_User': correctUserId,
-        'Online?': isOnline ? 'TRUE' : 'FALSE'
+        'Online?': isOnline ? 'TRUE' : 'FALSE',
+        'Ultima_Conexion': new Date().toISOString()
       }
     };
 
-    if (name) {
-      payload.data['NombreUser'] = name;
-    }
-    if (email) {
-      payload.data['EmailUser'] = email;
-    }
+    if (identity.emailNorm) payload.data['EmailUser'] = identity.emailNorm;
+    if (identity.id) payload.data['ID_User'] = identity.id;
+    // Se conserva el nombre de la hoja (la caché manda) para que el
+    // latido no lo sobrescriba con el displayName de Firebase.
+    const displayName = String(identity.name || name || '').trim();
+    if (displayName) payload.data['NombreUser'] = displayName;
 
     console.log(`[USER_PRESENCE] 📤 Enviando payload:`, JSON.stringify(payload));
     
@@ -152,6 +187,41 @@ export const setUserOnlineStatus = async (correctUserId, isOnline, email = null,
     return { success: false, error: e.message };
   }
 };
+
+/**
+ * Cambia una bandera de trabajo por correo, sin crear filas nuevas.
+ * En línea = latido; Disponible = switch personal; Activo = autorización
+ * del Owner. Son tres datos distintos.
+ */
+const setUserWorkFlag = async (field, value, email, userId = null, name = null) => {
+  const identity = presenceIdentity(userId, email);
+  if (!identity.emailNorm && !identity.id) return { success: false };
+
+  try {
+    const payload = {
+      action: "UPSERT",
+      sheet: "Usuarios",
+      idField: identity.emailNorm ? "EmailUser" : "ID_User",
+      data: {
+        [field]: value ? 'TRUE' : 'FALSE'
+      }
+    };
+    if (identity.emailNorm) payload.data['EmailUser'] = identity.emailNorm;
+    if (identity.id) payload.data['ID_User'] = identity.id;
+    const displayName = String(identity.name || name || '').trim();
+    if (displayName) payload.data['NombreUser'] = displayName;
+
+    const result = await gasPost(payload);
+    return { success: !!result?.success, result };
+  } catch (e) {
+    console.warn(`[USER_PRESENCE] No se pudo actualizar ${field}:`, e.message);
+    return { success: false, error: e.message };
+  }
+};
+
+// Disponible = switch PERSONAL del empleado.
+export const setUserAvailability = (email, isAvailable, userId = null, name = null) =>
+  setUserWorkFlag('Disponible_Trabajo', isAvailable, email, userId, name);
 
 export const saveUser = async (userData) => {
   try {

@@ -12,14 +12,14 @@ import { useCart } from '../contexts/AppContext';
 import { useTutorial } from '../contexts/TutorialContext';
 import { useThemeMode } from '../contexts/ThemeContext';
 import { CONFIG } from '../constants/Config';
-import { saveBusinessInfo } from '../utils/api';
+import { saveBusinessInfo, setUserOnlineStatus, setUserAvailability } from '../utils/api';
 import { evalBusinessOpen } from '../utils/apiCore';
 
 const ProfileDrawerContent = (props) => {
   const { darkMode } = useThemeMode();
   const { colors } = useTheme();
   const { signOut, user: authUser } = useAuth();
-  const { username, email, role, isClientMode, setIsClientMode, userId, userTypeId, firebaseUid } = useUser();
+  const { username, email, role, isClientMode, setIsClientMode, userId, userTypeId, firebaseUid, disponibleTrabajo, setDisponibleTrabajo } = useUser();
   const { clearCart, getTotalItems, activeStaffMode, setActiveStaffMode, businessInfo, updateBusinessInfo } = useCart();
   const totalItems = getTotalItems();
   const insets = useSafeAreaInsets();
@@ -56,6 +56,7 @@ const ProfileDrawerContent = (props) => {
   // manda el horario del servidor. Solo el Owner puede verlo y operarlo
   // en el drawer; ningun otro rol lo ve aqui.
   const [isSavingOpen, setIsSavingOpen] = useState(false);
+  const [isSavingWork, setIsSavingWork] = useState(false);
   const isOpenNow = evalBusinessOpen(businessInfo);
   const ownerEmailNorm = String(CONFIG.OWNER_EMAIL || '').trim().toLowerCase();
   const authEmailNorm = String(authUser?.email || '').trim().toLowerCase();
@@ -92,6 +93,25 @@ const ProfileDrawerContent = (props) => {
       showAlert('Error', 'No se pudo actualizar el estado en la nube.');
     } finally {
       setIsSavingOpen(false);
+    }
+  };
+
+  // Disponible: switch personal; si el servidor no confirma, el switch
+  // no cambia (nada de optimismo).
+  const handleToggleWork = async (value) => {
+    if (isSavingWork) return;
+    setIsSavingWork(true);
+    try {
+      const res = await setDisponibleTrabajo(value);
+      if (!res?.success) throw new Error(res?.error || 'sin respuesta');
+    } catch (e) {
+      console.warn('[DRAWER] Disponible_Trabajo:', e?.message || e);
+      showAlert(
+        businessInfo?.texts?.drawerWorkErrorTitle || 'Error',
+        businessInfo?.texts?.drawerWorkError || 'No se pudo cambiar tu estado. Revisa la conexión.'
+      );
+    } finally {
+      setIsSavingWork(false);
     }
   };
 
@@ -409,6 +429,54 @@ const ProfileDrawerContent = (props) => {
             <FontAwesome5 name="chevron-right" size={14} color={colors.primary} />
           </TouchableOpacity>
         )}
+        {isStaff && (
+          <View
+            style={[
+              styles.modeSection,
+              {
+                backgroundColor: (disponibleTrabajo ? '#22C55E' : (colors.text?.secondary || '#6B7280')) + '15',
+                marginTop: 8,
+                marginBottom: 0,
+                borderBottomWidth: 0,
+                borderRadius: 15,
+                marginHorizontal: 10,
+              },
+            ]}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+              <View
+                style={{
+                  backgroundColor: disponibleTrabajo ? '#22C55E' : (colors.text?.secondary || '#6B7280'),
+                  padding: 8,
+                  borderRadius: 10,
+                  marginRight: 12,
+                }}
+              >
+                <FontAwesome5 name="user-check" size={16} color="#FFF" />
+              </View>
+              <View style={{ flexShrink: 1 }}>
+                <Text style={styles.modeText}>
+                  {businessInfo?.texts?.drawerAvailable || 'DISPONIBLE'}
+                </Text>
+                <Text style={styles.modeSub}>
+                  {disponibleTrabajo
+                    ? (businessInfo?.texts?.drawerAvailableOn || 'Tomando tareas')
+                    : (businessInfo?.texts?.drawerAvailableOff || 'No estás tomando tareas')}
+                </Text>
+              </View>
+            </View>
+            {isSavingWork ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <Switch
+                value={disponibleTrabajo}
+                onValueChange={handleToggleWork}
+                trackColor={{ false: colors.border, true: '#22C55E80' }}
+                thumbColor={disponibleTrabajo ? '#22C55E' : '#F4F3F4'}
+              />
+            )}
+          </View>
+        )}
         {!isStaff && (
           <TouchableOpacity
             style={[styles.modeSection, { marginTop: 10, marginBottom: 0, borderBottomWidth: 0, borderRadius: 15 }]}
@@ -478,10 +546,12 @@ const ProfileDrawerContent = (props) => {
             const handleLogout = async () => {
               console.log(`[USER_PRESENCE] 🔴 CIERRE DE SESIÓN INICIADO para UID: ${firebaseUid}`);
               try {
-                const { setOffline } = require('../utils/api');
-                if ((userId && userId !== 'N/A') || firebaseUid) {
+                if (email || (userId && userId !== 'N/A') || firebaseUid) {
                   console.log(`[USER_PRESENCE] 🔴 Enviando estado OFFLINE al servidor para UID: ${firebaseUid}, DeliveryID: ${userId}, Name: ${username}`);
-                  await setOffline(userId, firebaseUid, username, email);
+                  await setUserOnlineStatus(userId || firebaseUid, false, email, username);
+                  if (isStaff && email) {
+                    await setUserAvailability(email, false, userId, username);
+                  }
                 }
               } catch (e) {
                 console.warn('[USER_PRESENCE] Error marcando offline al salir:', e);

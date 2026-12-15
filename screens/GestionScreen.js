@@ -97,7 +97,7 @@ const GestionScreen = () => {
         {isAdmin && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>⚙️ Administración</Text>
-            <SettingItem icon="users-cog" title="Gestión de Usuarios" onPress={() => navigation.navigate('AdminStaff')} />
+            <SettingItem icon="users-cog" title="Gestión de empleados" onPress={() => navigation.navigate('AdminStaff')} />
             <SettingItem icon="chart-bar" title="Rendimiento Cocineros" onPress={() => navigation.navigate('AdminKitchen')} />
             <SettingItem icon="chart-bar" title="Rendimiento Meseros" onPress={() => navigation.navigate('AdminWaiter')} />
             <SettingItem icon="motorcycle" title="Administrar Repartidores" onPress={() => navigation.navigate('AdminDeliveryScreen')} />

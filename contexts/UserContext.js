@@ -1,9 +1,9 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
-import { Modal, View, Text, Animated } from 'react-native';
+import { Modal, View, Text, Animated, AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { FontAwesome5 } from '@expo/vector-icons';
 import GlassPanel from '../components/GlassPanel';
-import { fetchUserRoleByEmail, fetchDeliveries, saveUser, setOffline, setUserOnlineStatus } from '../utils/api';
+import { fetchUserRoleByEmail, fetchDeliveries, saveUser, setOffline, setUserOnlineStatus, setUserAvailability } from '../utils/api';
 import { useAuth } from './AuthContext';
 import { CONFIG } from '../constants/Config';
 
@@ -20,6 +20,9 @@ export const UserProvider = ({ children }) => {
   const [address, setAddress] = useState('');
   const [phone, setPhone] = useState('');
   const [metodosPago, setMetodosPago] = useState('');
+  // Disponible = switch PERSONAL del empleado. Distinto de En línea
+  // (latido automático) y de Activo (autorización del Owner).
+  const [disponibleTrabajo, setDisponibleTrabajoState] = useState(false);
   const profileLoadedRef = useRef(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isClientMode, setIsClientModeState] = useState(false);
@@ -92,6 +95,7 @@ export const UserProvider = ({ children }) => {
           if (p.userTypeId) setUserTypeId(p.userTypeId);
           if (p.address) setAddress(p.address);
           if (p.phone) setPhone(p.phone);
+          if (p.disponibleTrabajo !== undefined) setDisponibleTrabajoState(!!p.disponibleTrabajo);
           console.log('[UserContext] Perfil cargado de AsyncStorage:', p.role, p.userId);
         }
       } catch (e) {
@@ -105,9 +109,9 @@ export const UserProvider = ({ children }) => {
   // Persistir perfil cada vez que cambie
   useEffect(() => {
     if (!profileLoadedRef.current) return;
-    const profile = { username, email, role, userId, userTypeId, address, phone };
+    const profile = { username, email, role, userId, userTypeId, address, phone, disponibleTrabajo };
     AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(profile)).catch(() => {});
-  }, [username, email, role, userId, userTypeId, address, phone]);
+  }, [username, email, role, userId, userTypeId, address, phone, disponibleTrabajo]);
 
   // Cargar isClientMode inicial y sincronizar con el rol
   useEffect(() => {
@@ -141,10 +145,11 @@ export const UserProvider = ({ children }) => {
       
       // 🔄 Sincronizar automáticamente con Excel para traer el ID_UserType y otros datos
       // y después marcar online con el userId correcto (no el Firebase UID)
-      syncUserRole(user.email).then(() => {
-        const resolvedId = userId || user.uid;
+      syncUserRole(user.email).then((profile) => {
+        const resolvedId = profile?.id || userId || user.uid;
+        const resolvedName = profile?.nombre || cleanName;
         console.log(`[USER_PRESENCE] 🟢 Enviando estado ONLINE: UserId=${resolvedId}`);
-        markUserOnline(resolvedId, true, user.email, cleanName);
+        markUserOnline(resolvedId, true, user.email, resolvedName);
       });
       
       // 🛡️ REFUERZO: Si es el dueño, asegurar que NO esté en modo cliente por defecto
@@ -171,6 +176,39 @@ export const UserProvider = ({ children }) => {
     setUserOnlineStatus(correctUserId, isOnline, email, name || username).catch(e =>
       console.warn('[UserContext] Error marcando online status:', e)
     );
+  };
+
+  // Latido de presencia de CADA usuario (no solo delivery): mientras la
+  // app esté en primer plano renueva Online? y Ultima_Conexion. Si Android
+  // mata la app, el tiempo vence y el Owner deja de verlo En línea sin
+  // depender de un cierre perfecto.
+  useEffect(() => {
+    if (!user || !email) return;
+
+    const beat = () => {
+      if (AppState.currentState !== 'active') return;
+      setUserOnlineStatus(userId || user.uid, true, email, username).catch(() => {});
+    };
+
+    beat();
+    const timer = setInterval(beat, 150000);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') beat();
+    });
+
+    return () => {
+      clearInterval(timer);
+      if (sub?.remove) sub.remove();
+    };
+  }, [user?.uid, email, userId, username]);
+
+  // Switch personal Disponible: no se confirma en UI hasta que el
+  // servidor acepta.
+  const setDisponibleTrabajo = async (value) => {
+    if (!email) return { success: false };
+    const res = await setUserAvailability(email, value, userId || user?.uid, username);
+    if (res?.success) setDisponibleTrabajoState(!!value);
+    return res;
   };
 
   // Cargar perfil completo desde Google Sheets si hay un email
@@ -218,6 +256,7 @@ export const UserProvider = ({ children }) => {
         setUsername(profile.nombre || username);
         setUserId(finalId);
         setMetodosPago(profile.metodos_pago || '');
+        setDisponibleTrabajoState(profile.disponibleTrabajo === true);
         
         if (!profile.userTypeId) {
           let prefix = 'CLN';
@@ -238,6 +277,7 @@ export const UserProvider = ({ children }) => {
 
         setAddress(profile.direccion || '');
         setPhone(profile.telefono || '');
+        return { id: finalId, nombre: profile.nombre || username, rol: finalRole };
       } else if (profile && profile.notFound) {
         // 🆕 SOLO si se confirma que no existe el usuario
         console.log('[UserContext] Usuario no encontrado en Excel, creando como Cliente...');
@@ -274,6 +314,7 @@ export const UserProvider = ({ children }) => {
         if (saveResult && saveResult.success) {
           setTimeout(() => syncUserRole(cleanAuthEmail), 2000);
         }
+        return { id: resolvedId, nombre: newUser.username, rol: roleToAssign };
       } else {
         // Caso de error de red o profile null
         console.warn('[UserContext] No se pudo verificar el perfil (posible error de red). Manteniendo datos actuales.');
@@ -306,11 +347,12 @@ export const UserProvider = ({ children }) => {
     address, setAddress,
     phone, setPhone,
     metodosPago,
+    disponibleTrabajo, setDisponibleTrabajo,
     isClientMode: (role?.toLowerCase() === 'cliente' || !role) ? true : isClientMode,
     setIsClientMode,
     syncUserRole,
     isSyncing
-  }), [username, email, role, userId, user?.uid, isClientMode, isSyncing, metodosPago]);
+  }), [username, email, role, userId, user?.uid, isClientMode, isSyncing, metodosPago, disponibleTrabajo]);
 
   const spin = spinAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
   const switchingToClient = pendingMode === true;

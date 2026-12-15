@@ -24,7 +24,7 @@ import { FontAwesome5, Ionicons, MaterialCommunityIcons } from '@expo/vector-ico
 import * as Location from 'expo-location';
 import { useThemeMode } from '../contexts/ThemeContext';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
-import { fetchRiderOrders, fetchRiderStats, updateOrderStatus, pickupOrder, formatPrice, updateDelivery, pingRider, getRouteDetails, getOptimizedMultiStopRoute, decodePolyline, mapOrderData } from '../utils/api';
+import { fetchRiderOrders, fetchRiderStats, updateOrderStatus, pickupOrder, formatPrice, updateDelivery, pingRider, getRouteDetails, getOptimizedMultiStopRoute, decodePolyline, mapOrderData, setUserAvailability } from '../utils/api';
 import { registerForPushNotifications, saveRiderPushToken, setupNotificationResponseListener } from '../utils/notifications';
 import { updateRiderLocation } from '../utils/locationService';
 import { useDataSync } from '../contexts/AppContext';
@@ -533,14 +533,18 @@ const RiderScreen = ({ navigation, route }) => {
         activo: value,
         disponible: value // Sincronizamos activo con disponible por ahora
       };
-      setStats(prev => ({ ...prev, activo: value }));
       const res = await updateDelivery(updatedRider);
       if (!res || !(res.success || res.status === 'success')) {
-        setStats(prev => ({ ...prev, activo: !value }));
         console.error('[Rider] Error guardando cambio');
+        return;
+      }
+      setStats(prev => ({ ...prev, activo: value }));
+      // Disponible = switch personal: se refleja también en Usuarios
+      // para que el Inicio del Owner muestre el estado real.
+      if (user?.email) {
+        await setUserAvailability(user.email, value, riderId, username);
       }
     } catch (e) {
-      setStats(prev => ({ ...prev, activo: !value }));
       console.error('[Rider] Error actualizando disponibilidad');
     }
   };
@@ -1070,7 +1074,7 @@ const RiderScreen = ({ navigation, route }) => {
             <View style={styles.availabilityRow}>
                 <View style={styles.availabilityInfo}>
                     <View style={[styles.statusDot, { backgroundColor: stats.activo ? colors.success : colors.error }]} />
-                    <Text style={[styles.availabilityText, { color: stats.activo ? colors.success : colors.error }]}>{stats.activo ? 'DISPONIBLE' : 'SIN CONEXIÓN'}</Text>
+                    <Text style={[styles.availabilityText, { color: stats.activo ? colors.success : colors.error }]}>{stats.activo ? 'DISPONIBLE' : 'NO DISPONIBLE'}</Text>
                 </View>
                 <Switch value={stats.activo} onValueChange={toggleAvailability} trackColor={{ false: '#767577', true: colors.success + '80' }} thumbColor="#f4f3f4" />
             </View>

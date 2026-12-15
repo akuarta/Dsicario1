@@ -46,6 +46,15 @@ const normId = (v) => String(v ?? '').trim().toLowerCase();
 const parseOnline = (raw) =>
   raw === true || ['true', 'si', 'sí', '1', 'yes'].includes(String(raw ?? '').toLowerCase().trim());
 
+// Ultima_Conexion puede venir como ISO del latido o como fecha de la
+// hoja; si no se puede leer, no cuenta como señal reciente.
+const parseStamp = (raw) => {
+  if (!raw) return null;
+  if (raw instanceof Date) return isNaN(raw.getTime()) ? null : raw;
+  const t = Date.parse(String(raw).trim());
+  return isNaN(t) ? null : new Date(t);
+};
+
 const roleKindOf = (roleRaw) => {
   const r = String(roleRaw || '').toLowerCase();
   if (r.includes('owner') || r === 'dueño') return 'owner';
@@ -170,6 +179,8 @@ const OwnerHomeScreen = ({ navigation }) => {
   const employees = useMemo(() => {
     const formal = (orders || []).filter((o) => /^PED/i.test(String(o.ID_Pedido || o.id || '')));
     const now = new Date(nowTick);
+    const ttlRaw = parseFloat(txt.presenceTtlMin ?? txt.presence_ttl_min);
+    const ttlMin = Number.isFinite(ttlRaw) ? Math.min(30, Math.max(1, ttlRaw)) : 5;
     const isToday = (d) => d && d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
 
     // Roster de personal sin duplicados (mismo correo/id = una tarjeta).
@@ -183,6 +194,20 @@ const OwnerHomeScreen = ({ navigation }) => {
       const typeId = normId(u.ID_UserType || u.UserTypeId || u.id_usertype || '');
       const key = email || uid || `${normId(u.NombreUser || u.nombreuser || u.username || 'x')}|${kind}`;
       const online = parseOnline(u['Online?'] ?? u.online ?? u.Online);
+      // TRES estados distintos:
+      // En línea  = la app dio señal (latido) hace menos de TTL.
+      // Disponible = switch PERSONAL del empleado.
+      // Activo    = autorizado por el Owner.
+      const lastSeen = parseStamp(u['Ultima_Conexion'] ?? u.ultima_conexion ?? u['Última_Conexión']);
+      const enLinea = !!online && !!lastSeen && (nowTick - lastSeen.getTime()) <= ttlMin * 60000;
+      const disponible = parseOnline(u['Disponible_Trabajo'] ?? u.disponible_trabajo);
+      // Activo = autorizado por el Owner. Se usa la columna existente
+      // `activo?` (la misma del switch en Gestión de Usuarios); si aún
+      // no tiene valor, se considera autorizado.
+      const autorizadoRaw = u['activo?'] ?? u['Activo?'] ?? u.activo;
+      const activo = (autorizadoRaw === undefined || autorizadoRaw === null || autorizadoRaw === '')
+        ? true
+        : parseOnline(autorizadoRaw);
       const propinaPref = String(u['Propina_Pref'] || u.propinaPref || 'individual').trim().toLowerCase() === 'generalizada' ? 'generalizada' : 'individual';
       // Comisión/incentivo por empleado (datos del servidor, R9): switch
       // y porcentaje viven en la hoja Usuarios; nada fijo en el código.
@@ -192,6 +217,9 @@ const OwnerHomeScreen = ({ navigation }) => {
       const prev = byKey.get(key);
       if (prev) {
         prev.online = prev.online || online;
+        prev.enLinea = prev.enLinea || enLinea;
+        prev.disponible = prev.disponible || disponible;
+        prev.activo = prev.activo || activo;
         if (propinaPref === 'generalizada') prev.propinaPref = 'generalizada';
         if (comisionActiva) { prev.comisionActiva = true; prev.comisionPct = comisionPct; }
         continue;
@@ -204,6 +232,10 @@ const OwnerHomeScreen = ({ navigation }) => {
         email,
         ids: new Set([email, uid, typeId].filter(Boolean)),
         online,
+        enLinea,
+        disponible,
+        activo,
+        lastSeen,
         propinaPref,
         comisionActiva,
         comisionPct,
@@ -262,7 +294,9 @@ const OwnerHomeScreen = ({ navigation }) => {
     });
 
     list.sort((a, b) =>
-      (b.online - a.online) ||
+      (b.enLinea - a.enLinea) ||
+      (b.activo - a.activo) ||
+      (b.disponible - a.disponible) ||
       (b.current.length - a.current.length) ||
       String(a.name).localeCompare(String(b.name))
     );
@@ -280,31 +314,27 @@ const OwnerHomeScreen = ({ navigation }) => {
       pooled.forEach((e) => { e.propinaHoy = share; });
     }
     return list;
-  }, [rawUsers, orders, nowTick]);
+  }, [rawUsers, orders, nowTick, txt.presenceTtlMin, txt.presence_ttl_min]);
 
   const summary = useMemo(() => {
     const activeOrders = (orders || []).filter((o) =>
       /^PED/i.test(String(o.ID_Pedido || o.id || '')) &&
       ['pending', 'accepted', 'preparing', 'ready', 'on_the_way'].includes(String(o.estado || '').toLowerCase())
     ).length;
-    let oldest = null;
-    for (const e of employees) {
-      if (e.oldestMs != null && (!oldest || e.oldestMs > oldest.ms)) {
-        oldest = { ms: e.oldestMs, name: e.name };
-      }
-    }
     return {
       total: employees.length,
-      online: employees.filter((e) => e.online).length,
-      busy: employees.filter((e) => e.current.length > 0).length,
+      online: employees.filter((e) => e.enLinea).length,
+      available: employees.filter((e) => e.disponible).length,
+      active: employees.filter((e) => e.activo).length,
       activeOrders,
-      oldest,
     };
   }, [employees, orders]);
 
   // Secciones extra del Inicio Owner: inventario/productos y clientes.
   const extraSections = useMemo(() => {
     const now = new Date(nowTick);
+    const ttlRawC = parseFloat(txt.presenceTtlMin ?? txt.presence_ttl_min);
+    const ttlMinC = Number.isFinite(ttlRawC) ? Math.min(30, Math.max(1, ttlRawC)) : 5;
     const isToday = (d) => d && d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
 
     const lowStock = (almacen || [])
@@ -335,13 +365,16 @@ const OwnerHomeScreen = ({ navigation }) => {
       const key = email || uid || normId(u.NombreUser || u.nombreuser || u.username || '');
       if (!key) continue;
       const online = parseOnline(u['Online?'] ?? u.online ?? u.Online);
+      const lastSeenC = parseStamp(u['Ultima_Conexion'] ?? u.ultima_conexion ?? u['Última_Conexión']);
+      const enLinea = !!online && !!lastSeenC && (nowTick - lastSeenC.getTime()) <= ttlMinC * 60000;
       const prev = clientByKey.get(key);
-      if (prev) { prev.online = prev.online || online; continue; }
+      if (prev) { prev.online = prev.online || online; prev.enLinea = prev.enLinea || enLinea; continue; }
       clientByKey.set(key, {
         key,
         name: u.NombreUser || u.nombreuser || u.username || u.Nombre || 'Cliente',
         email,
         online,
+        enLinea,
       });
     }
     const allClients = Array.from(clientByKey.values());
@@ -350,9 +383,9 @@ const OwnerHomeScreen = ({ navigation }) => {
       lowStock,
       topProducts,
       clientsTotal: allClients.length,
-      clientsOnline: allClients.filter((c) => c.online),
+      clientsOnline: allClients.filter((c) => c.enLinea),
     };
-  }, [almacen, orders, rawUsers, nowTick]);
+  }, [almacen, orders, rawUsers, nowTick, txt.presenceTtlMin, txt.presence_ttl_min]);
 
   const styles = useMemo(() => StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.background },
@@ -389,13 +422,14 @@ const OwnerHomeScreen = ({ navigation }) => {
     empName: { fontSize: 16, fontWeight: '900', color: colors.text.primary },
     roleBadge: { borderRadius: 8, paddingHorizontal: 7, paddingVertical: 2 },
     roleBadgeText: { color: '#FFF', fontSize: 10, fontWeight: '800' },
-    presenceRow: { flexDirection: 'row', alignItems: 'center', marginTop: 3 },
+    presenceRow: { flexDirection: 'row', alignItems: 'center', marginTop: 3, flexWrap: 'wrap' },
     dot: { width: 9, height: 9, borderRadius: 5, marginRight: 6 },
     presenceText: { fontSize: 12, fontWeight: '700' },
     emailText: { fontSize: 11, color: colors.text.secondary, flexShrink: 1 },
     menuBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.18)', justifyContent: 'center', alignItems: 'center', marginRight: 10 },
-    gestionBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(255,255,255,0.18)', borderRadius: 18, paddingHorizontal: 12, paddingVertical: 9, marginLeft: 10 },
-    gestionBtnText: { color: '#FFF', fontWeight: '900', fontSize: 12 },
+    gestionBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: 'rgba(255,255,255,0.18)', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, marginTop: 10 },
+    gestionBtnText: { color: '#FFF', fontWeight: '900', fontSize: 13 },
+    gestionBtnSub: { color: 'rgba(255,255,255,0.8)', fontSize: 10, marginTop: 1 },
     taskLine: { fontSize: 13, color: colors.text.primary, marginTop: 5 },
     taskSlow: { color: '#E63946', fontWeight: '800' },
     noTask: { fontSize: 13, color: colors.text.secondary, marginTop: 5, fontStyle: 'italic' },
@@ -481,7 +515,9 @@ const OwnerHomeScreen = ({ navigation }) => {
   };
 
   const idleLabel = (emp) => {
-    if (!emp.online) return txt.ownerHomeOffline || 'Desconectado';
+    if (!emp.enLinea) return emp.online ? (txt.ownerHomeStale || 'Sin señal') : (txt.ownerHomeOffline || 'Desconectado');
+    if (!emp.activo) return txt.ownerHomeNotAuthorized || 'Sin autorización del Owner';
+    if (!emp.disponible) return txt.ownerHomeNotAvailable || 'No disponible';
     if (emp.kind === 'rider') return txt.ownerHomeIdleRider || 'Disponible para ruta';
     if (emp.kind === 'cocina') return txt.ownerHomeIdleKitchen || 'Sin pedidos en cocina';
     if (emp.kind === 'mesero') return txt.ownerHomeIdleWaiter || 'Sin mesas activas';
@@ -508,10 +544,38 @@ const OwnerHomeScreen = ({ navigation }) => {
             </View>
           </View>
           <View style={styles.presenceRow}>
-            <View style={[styles.dot, { backgroundColor: emp.online ? '#22C55E' : '#9CA3AF' }]} />
-            <Text style={[styles.presenceText, { color: emp.online ? '#22C55E' : colors.text.secondary }]}>
-              {emp.online ? (txt.ownerHomeOnline || 'En línea') : (txt.ownerHomeOffline || 'Desconectado')}
+            <View style={[styles.dot, { backgroundColor: emp.enLinea ? '#22C55E' : (emp.online ? '#F59E0B' : '#9CA3AF') }]} />
+            <Text style={[styles.presenceText, { color: emp.enLinea ? '#22C55E' : (emp.online ? '#F59E0B' : colors.text.secondary) }]}>
+              {emp.enLinea
+                ? (txt.ownerHomeOnline || 'En línea')
+                : (emp.online ? (txt.ownerHomeStale || 'Sin señal') : (txt.ownerHomeOffline || 'Desconectado'))}
             </Text>
+            <View
+              style={{
+                marginLeft: 8,
+                paddingHorizontal: 7,
+                paddingVertical: 1,
+                borderRadius: 8,
+                backgroundColor: emp.disponible ? 'rgba(34,197,94,0.15)' : colors.border + '66',
+              }}
+            >
+              <Text style={{ fontSize: 9, fontWeight: '800', color: emp.disponible ? '#16A34A' : colors.text.secondary }}>
+                {emp.disponible ? (txt.ownerHomeAvailable || 'DISPONIBLE') : (txt.ownerHomeUnavailable || 'NO DISP.')}
+              </Text>
+            </View>
+            <View
+              style={{
+                marginLeft: 6,
+                paddingHorizontal: 7,
+                paddingVertical: 1,
+                borderRadius: 8,
+                backgroundColor: emp.activo ? 'rgba(59,130,246,0.15)' : 'rgba(239,68,68,0.12)',
+              }}
+            >
+              <Text style={{ fontSize: 9, fontWeight: '800', color: emp.activo ? '#2563EB' : '#DC2626' }}>
+                {emp.activo ? (txt.ownerHomeActive || 'ACTIVO') : (txt.ownerHomeInactive || 'INACTIVO')}
+              </Text>
+            </View>
             {emp.email ? <Text style={styles.emailText}> · {emp.email}</Text> : null}
           </View>
 
@@ -647,18 +711,9 @@ const OwnerHomeScreen = ({ navigation }) => {
           <View style={{ flex: 1 }}>
             <Text style={styles.headerTitle}>{txt.ownerHomeTitle || 'Personal en vivo'}</Text>
             <Text style={styles.headerSub}>
-              {myEmail ? `${myEmail} · ` : ''}{txt.ownerHomeSubtitle || 'Quién está activo, qué hace y cuánto lleva'}
+              {myEmail ? `${myEmail} · ` : ''}{txt.ownerHomeSubtitle || 'Quién está en línea, disponible y activo'}
             </Text>
           </View>
-          <TouchableOpacity
-            onPress={() => navigation.navigate('GestionTab')}
-            style={styles.gestionBtn}
-            accessibilityRole="button"
-            accessibilityLabel={txt.ownerHomeGestion || 'Panel de Gestión'}
-          >
-            <FontAwesome5 name="tools" size={15} color="#FFF" />
-            <Text style={styles.gestionBtnText}>{txt.ownerHomeGestion || 'Gestión'}</Text>
-          </TouchableOpacity>
         </View>
         <View style={styles.summaryRow}>
           <View style={styles.summaryChip}>
@@ -666,18 +721,33 @@ const OwnerHomeScreen = ({ navigation }) => {
             <Text style={styles.summaryLabel}>{txt.ownerHomeOnlineNow || 'EN LÍNEA'}</Text>
           </View>
           <View style={styles.summaryChip}>
-            <Text style={styles.summaryNum}>{summary.busy}</Text>
-            <Text style={styles.summaryLabel}>{txt.ownerHomeBusy || 'EN SERVICIO'}</Text>
+            <Text style={styles.summaryNum}>{summary.available}</Text>
+            <Text style={styles.summaryLabel}>{txt.ownerHomeAvailableNow || 'DISPONIBLES'}</Text>
+          </View>
+          <View style={styles.summaryChip}>
+            <Text style={styles.summaryNum}>{summary.active}</Text>
+            <Text style={styles.summaryLabel}>{txt.ownerHomeActiveNow || 'ACTIVOS'}</Text>
           </View>
           <View style={styles.summaryChip}>
             <Text style={styles.summaryNum}>{summary.activeOrders}</Text>
             <Text style={styles.summaryLabel}>{txt.ownerHomeActiveOrders || 'PEDIDOS ACTIVOS'}</Text>
           </View>
-          <View style={styles.summaryChip}>
-            <Text style={styles.summaryNum}>{summary.oldest ? formatElapsed(summary.oldest.ms) : '—'}</Text>
-            <Text style={styles.summaryLabel}>{(txt.ownerHomeSlowest || 'Tarea más antigua') + (summary.oldest ? ` · ${summary.oldest.name}` : '')}</Text>
-          </View>
         </View>
+        <TouchableOpacity
+          style={styles.gestionBtn}
+          onPress={() => navigation.navigate('GestionTab', { screen: 'Gestion' })}
+          accessibilityRole="button"
+          accessibilityLabel={txt.ownerHomeGestion || 'Panel de Gestión'}
+        >
+          <FontAwesome5 name="tools" size={16} color="#FFF" />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.gestionBtnText}>{txt.ownerHomeGestion || 'PANEL DE GESTIÓN'}</Text>
+            <Text style={styles.gestionBtnSub}>
+              {txt.ownerHomeGestionSub || 'Empleados, pagos y operación'}
+            </Text>
+          </View>
+          <FontAwesome5 name="chevron-right" size={12} color="rgba(255,255,255,0.85)" />
+        </TouchableOpacity>
       </View>
 
       {loading ? (
