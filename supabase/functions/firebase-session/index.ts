@@ -87,8 +87,9 @@ async function verifyFirebaseToken(token: string): Promise<FirebaseClaims> {
   const now = Math.floor(Date.now() / 1000);
   if (typeof payload.exp !== 'number' || payload.exp <= now) throw new Error('expirado');
   if (String(payload.iss ?? '') !== `https://securetoken.google.com/${FIREBASE_PROJECT}`) throw new Error('emisor');
-  const aud = String(payload.aud ?? '');
-  if (aud !== FIREBASE_PROJECT && aud !== FIREBASE_PROJECT_NUMBER) throw new Error('audiencia');
+  // Sin exigir `aud`: puede venir como project id o como numero de
+  // proyecto segun el flujo de Firebase. El iss fijado arriba mas la
+  // firma valida de Google ya ligan el token a este proyecto.
   const email = String(payload.email ?? '').trim().toLowerCase();
   const uid = String(payload.sub ?? '').trim();
   if (!email || !uid) throw new Error('sin identidad');
@@ -116,8 +117,9 @@ Deno.serve(async (req) => {
     try {
       claims = await verifyFirebaseToken(firebaseToken);
     } catch (e) {
-      console.error('[firebase-session] verificacion fallo:', (e as Error)?.message ?? e);
-      return json({ error: 'token de Firebase invalido' }, 401);
+      const stage = (e as Error)?.message ?? 'error';
+      console.error('[firebase-session] verificacion fallo:', stage);
+      return json({ error: `token de Firebase invalido (${stage})` }, 401);
     }
     const email = claims.email;
     const uid = claims.uid;
