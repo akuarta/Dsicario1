@@ -474,7 +474,12 @@ mantener la conexión.
 
 ## 10. Próximo paso sugerido
 
-1. Redeplegar `backend/Code.gs` y probar R2/R10 de punta a punta.
+1. GAS desplegado (v61 en `AKfycbx-cg8…`, verificada en vivo el
+   14/12/2026) y trigger de abandonados creado. Pendiente al compilar
+   la próxima versión: desplegar el `Code.gs` actual como **nueva
+   versión en la implementación `AKfycbyR…`** (la que ya trae la
+   config por defecto) antes de publicar, para que ambas URLs sirvan
+   el mismo código; no editar nada hasta entonces.
 2. Crear/poblar `TextosNegocio` y verificar R12 en web.
 3. Validar el horario en web una vez más y luego lanzar **una** preview.
 4. Instalar por ADB y verificar en pantalla real.
