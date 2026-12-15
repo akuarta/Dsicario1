@@ -25,7 +25,9 @@ export const CONFIG = {
   
   // VAPID Keys para Web Push Notifications
   VAPID_PUBLIC_KEY: 'BH5kWZBL9T2ZzA5SLF6SgxX_dAkfXZCKQvJhdUBNV3BKH5yZAviSBXS4YVwUyz6qmtwrJ99L-5sxpTfkcYNePxo',
-  VAPID_PRIVATE_KEY: 'b3JqjGvxvmMPSWLLItD_gv_ltZpnbFWglf1Zgms3KXE', // Solo se usa en servidor/Code.gs
+  // La llave PRIVADA de VAPID nunca va en el cliente ni en el repo:
+  // vive solo en Script Properties del servidor (Code.gs). La que
+  // estuvo aqui ya es publica por el historial: hay que rotarla.
 
   // GOOGLE MAPS API KEY (Necesaria para rutas y mapas reales)
   GOOGLE_MAPS_API_KEY: 'AIzaSyBTOwNNoRVgVpDmnGvWOZNCSLbJPCV9mZw', 
