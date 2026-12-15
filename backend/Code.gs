@@ -315,7 +315,35 @@ function doPost(e) {
       const idCol = lowerHeaders.indexOf(idField);
       let oldEstado = null;
 
-      if (idCol !== -1 && lastRow >= 2) {
+      // R5 (servidor): una persona = una fila por correo en Usuarios.
+      // Manda el correo normalizado sobre el ID: si ya hay fila con ese
+      // correo (en EmailUser o Email), se actualiza ESA misma y se
+      // conserva su ID_User existente.
+      if (String(sheetName || '').toUpperCase() === 'USUARIOS') {
+        var emailNormU = String(data.EmailUser || data.Email || data.email || '').trim().toLowerCase();
+        if (emailNormU) {
+          data.EmailUser = emailNormU;
+          if (lastRow >= 2) {
+            var eColsU = [lowerHeaders.indexOf('emailuser'), lowerHeaders.indexOf('email')].filter(function(c) { return c >= 0; });
+            for (var ciU = 0; ciU < eColsU.length && foundIndex === -1; ciU++) {
+              var valsU = sheet.getRange(2, eColsU[ciU] + 1, lastRow - 1, 1).getValues();
+              for (var riU = 0; riU < valsU.length; riU++) {
+                if (String(valsU[riU][0] || '').trim().toLowerCase() === emailNormU) {
+                  foundIndex = riU + 2;
+                  var idColU = lowerHeaders.indexOf('id_user');
+                  if (idColU !== -1) {
+                    var existingIdU = sheet.getRange(foundIndex, idColU + 1).getValue();
+                    if (existingIdU) data.ID_User = existingIdU;
+                  }
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
+
+      if (foundIndex === -1 && idCol !== -1 && lastRow >= 2) {
         const vals = sheet.getRange(2, idCol + 1, lastRow - 1, 1).getValues();
         const idToFindSub = String(idToFind).trim().toLowerCase();
         for (let i = 0; i < vals.length; i++) { 
