@@ -1,9 +1,13 @@
 # DSicario — Plan de protección de Supabase (RLS)
 
-> Estado: **propuesta, sin aplicar**. Nada de este documento se ha ejecutado
-> todavía en la base. Se aplica por fases, verificando el flujo completo
-> (cliente → Centro → cocina → inventario → rider → Mis Compras) tras cada
-> fase, en web **y** en teléfono, antes de pasar a la siguiente.
+> Estado: **Fase 0 preparada en código (15/12/2026), despliegue pendiente
+> del propietario.** El puente de identidad va por Edge Function
+> (`supabase/functions/firebase-session/`): sin desplegarla, la app sigue
+> con la anon key como hoy. El SQL de Fase 1 **no** se corre hasta que la
+> build con el puente esté instalada en todos los aparatos. Se aplica por
+> fases, verificando el flujo completo (cliente → Centro → cocina →
+> inventario → rider → Mis Compras) tras cada fase, en web **y** en
+> teléfono, antes de pasar a la siguiente.
 
 ## 1. Estado medido (10/12/2026)
 
@@ -40,14 +44,23 @@ ligar `email` (lowercase) contra la sesión.
 
 ## 3. Estrategia en 3 fases (nunca cerrar todo de golpe)
 
-### Fase 0 — Preparación (sin tocar permisos)
+### Fase 0 — Preparación (sin tocar permisos) — HECHA en código
 1. Respaldar la base (export SQL completo → va a R6/GitHub).
-2. Crear las cuentas espejo en **Supabase Auth** para cada `emailuser`
-   existente (mismo email; contraseña temporal entregada por el propietario).
-3. En la app: después de login Firebase exitoso, hacer `signInWithPassword`
-   en Supabase con ese espejo y guardar la sesión (`persistSession: true`).
-   `sbRequest` pasa a usar el JWT de sesión si existe, si no la anon key.
-   **Sin cambio visual ni de flujo para el usuario.**
+2. Puente por **Edge Function** (`firebase-session`, elegida 15/12/2026):
+   la función verifica el ID token de Firebase con Google, crea la
+   cuenta espejo en Supabase Auth con id determinista desde el uid de
+   Firebase y devuelve un `token_hash` de magiclink. Funciona igual con
+   login de Google (sin contraseñas espejo en los aparatos). Service
+   role solo en el servidor, jamás en la app ni el repo.
+3. En la app (ya implementado): sesión Supabase persistente en el
+   aparato (`persistSession: true` + AsyncStorage); tras el login de
+   Firebase, `syncSupabaseSessionFromFirebase` canjea el puente con
+   `verifyOtp`; `sbRequest` manda el JWT de sesión si existe, si no la
+   anon key. **Sin cambio visual ni de flujo para el usuario.** Si la
+   función aún no está desplegada, el puente falla en silencio
+   (`console.warn`) y todo sigue como hoy.
+4. Desplegar la función (pasos en su README) e instalar la build con el
+   puente en todos los aparatos ANTES de la Fase 1.
 
 ### Fase 1 — RLS permisiva de transición (sigue funcionando igual)
 Activar RLS en todas las tablas y crear políticas **que permiten lo mismo

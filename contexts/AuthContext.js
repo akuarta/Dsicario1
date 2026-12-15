@@ -15,6 +15,7 @@ import {
 } from 'firebase/auth';
 import { auth } from '../config/firebaseConfig';
 import { saveUser } from '../utils/api';
+import { syncSupabaseSessionFromFirebase, clearSupabaseSession } from '../utils/apiCore';
 
 const AuthContext = createContext();
 
@@ -78,9 +79,16 @@ export const AuthProvider = ({ children }) => {
         };
         setUser(userData);
         await AsyncStorage.setItem('@dsicario_user', JSON.stringify(userData));
+        // RLS Fase 0: puente de identidad a Supabase (Edge Function).
+        // No bloquea ni entra en el flujo visual; si no hay sesion
+        // espejo todavia, la app sigue con la anon key como siempre.
+        firebaseUser.getIdToken()
+          .then((idToken) => syncSupabaseSessionFromFirebase(idToken))
+          .catch(() => {});
       } else {
         setUser(null);
         await AsyncStorage.removeItem('@dsicario_user');
+        clearSupabaseSession().catch(() => {});
       }
       setLoading(false);
     });

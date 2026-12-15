@@ -96,14 +96,73 @@ const fetchWithTimeout = async (url, options = {}, timeoutMs = GAS_TIMEOUT_MS) =
  * Sin este header, los browsers envían un preflight OPTIONS que GAS no responde → CORS error.
  */
 // ── Transporte Supabase (primario) con respaldo Google ──
+// RLS Fase 0 (puente de identidad): la sesion de Supabase se persiste
+// en el aparato y sbRequest usa su JWT cuando existe; sin sesion sigue
+// mandando la anon key (transicion tolerante hasta la Fase 1). La
+// identidad puente la abre la Edge Function firebase-session tras el
+// login de Firebase (ver supabase/functions/firebase-session/).
 let _supabaseClient = null;
+let _sbAccessToken = null;
+let _sbTokenReady = null;
+const sbStorage = {
+  getItem: (k) => AsyncStorage.getItem(k),
+  setItem: (k, v) => AsyncStorage.setItem(k, v),
+  removeItem: (k) => AsyncStorage.removeItem(k),
+};
 export const getSupabaseClient = () => {
   if (!_supabaseClient) {
     _supabaseClient = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
-      auth: { persistSession: false, autoRefreshToken: false },
+      auth: { persistSession: true, autoRefreshToken: true, storage: sbStorage },
+    });
+    _sbTokenReady = _supabaseClient.auth.getSession()
+      .then(({ data }) => { _sbAccessToken = data?.session?.access_token || null; })
+      .catch(() => { _sbAccessToken = null; });
+    _supabaseClient.auth.onAuthStateChange((_evt, session) => {
+      _sbAccessToken = session?.access_token || null;
     });
   }
   return _supabaseClient;
+};
+
+// Puente Firebase -> Supabase: pide a la Edge Function un enlace de
+// acceso para la cuenta espejo y lo canjea por sesion local. Nunca
+// bloquea el flujo: si algo falla, se sigue con la anon key (Fase 0).
+export const syncSupabaseSessionFromFirebase = async (firebaseIdToken) => {
+  try {
+    if (!firebaseIdToken) return { success: false, skipped: true };
+    const client = getSupabaseClient();
+    const { data } = await client.auth.getSession();
+    if (data?.session?.access_token) return { success: true, reused: true };
+    const resp = await fetchWithTimeout(`${CONFIG.SUPABASE_URL}/functions/v1/firebase-session`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: CONFIG.SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${CONFIG.SUPABASE_ANON_KEY}`,
+      },
+      body: JSON.stringify({ firebase_token: firebaseIdToken }),
+    }, 20000);
+    const json = await resp.json().catch(() => null);
+    const tokenHash = json?.token_hash || json?.hashed_token;
+    if (!resp.ok || !tokenHash) {
+      console.warn('[SB-BRIDGE] la Edge Function no devolvio sesion:', resp.status, json?.error || '');
+      return { success: false };
+    }
+    const { error } = await client.auth.verifyOtp({ token_hash: tokenHash, type: 'magiclink' });
+    if (error) {
+      console.warn('[SB-BRIDGE] verifyOtp fallo:', error.message);
+      return { success: false, error: error.message };
+    }
+    return { success: true };
+  } catch (e) {
+    console.warn('[SB-BRIDGE] puente no disponible:', e?.message || e);
+    return { success: false, error: e?.message };
+  }
+};
+
+export const clearSupabaseSession = async () => {
+  _sbAccessToken = null;
+  try { await getSupabaseClient().auth.signOut(); } catch (e) {}
 };
 
 const SUPABASE_CORE_TABLES = {
@@ -138,11 +197,12 @@ const sbSanitizeRow = (data) => {
 };
 
 const sbRequest = async (path, opts = {}) => {
+  if (_sbTokenReady) { try { await _sbTokenReady; } catch (e) {} }
   const res = await fetchWithTimeout(`${CONFIG.SUPABASE_URL}/rest/v1/${path}`, {
     method: opts.method || 'GET',
     headers: {
       apikey: CONFIG.SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${CONFIG.SUPABASE_ANON_KEY}`,
+      Authorization: `Bearer ${_sbAccessToken || CONFIG.SUPABASE_ANON_KEY}`,
       'Content-Type': 'application/json',
       ...(opts.headers || {}),
     },
