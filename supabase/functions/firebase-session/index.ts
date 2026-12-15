@@ -43,16 +43,22 @@ let certsCache: { keys: Record<string, JsonWebKey>; expiresAt: number } | null =
 function b64urlToBytes(s: string): Uint8Array {
   // Manual en vez de atob: el atob del runtime de Edge rechazaba
   // segmentos validos ("Failed to decode base64" en los logs).
-  const clean = s.replace(/\s+/g, '').replace(/=+$/, '');
+  // Tolerante: acepta alfabeto url-safe y estandar (+/), '=' en
+  // cualquier posicion y espacios.
+  const clean = s.replace(/\s+/g, '').replace(/=/g, '');
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
   const lookup: Record<string, number> = {};
   for (let i = 0; i < alphabet.length; i++) lookup[alphabet[i]] = i;
+  lookup['+'] = 62;
+  lookup['/'] = 63;
   const bytes: number[] = [];
   let buffer = 0;
   let bits = 0;
   for (const ch of clean) {
     const val = lookup[ch];
-    if (val === undefined) throw new Error('base64url caracter invalido');
+    if (val === undefined) {
+      throw new Error('base64url caracter invalido U+' + (ch.codePointAt(0) ?? 0).toString(16));
+    }
     buffer = (buffer << 6) | val;
     bits += 6;
     if (bits >= 8) {
