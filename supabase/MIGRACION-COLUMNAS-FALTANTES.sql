@@ -1,6 +1,9 @@
 -- DSicario — Columnas faltantes en Supabase (ejecutar UNA vez)
 -- Proyecto: jiwvsomdgdkmaaeivsjy (Supabase > SQL Editor > pegar y correr).
 -- Seguro de re-ejecutar: todo es IF NOT EXISTS.
+-- APLICADA Y VERIFICADA: 15/12/2026 — 17/17 columnas presentes y
+-- escrituras de prueba OK en pedidos, tratos, usuarios, almacen y
+-- pedido_detalle (filas de prueba eliminadas tras verificar).
 -- Sin esto, la app igual funciona (el escritor quita la columna que
 -- falta y el espejo de Google la guarda completa), pero estos datos
 -- solo viven en Google hasta que la columna exista aqui.
