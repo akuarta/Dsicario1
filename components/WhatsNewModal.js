@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Modal, ScrollView } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useCart } from '../contexts/AppContext';
@@ -19,27 +19,29 @@ const WhatsNewModal = () => {
   const { active: tourActive } = useTutorial();
   const txt = businessInfo?.texts || {};
   const [info, setInfo] = useState(null);
-  const pendingRef = useRef(null);
+  const [pending, setPending] = useState(null);
 
   useEffect(() => {
     let alive = true;
     (async () => {
       const data = await UpdateService.checkWhatsNew().catch(() => null);
-      if (alive && data) pendingRef.current = data;
+      if (alive && data) setPending(data);
     })();
     return () => { alive = false; };
   }, []);
 
   // Si el tour esta activo, las Novedades esperan y salen al terminar:
   // nunca se montan dos modales a la vez sobre la misma pantalla.
+  // `pending` es estado (no ref) para que el check asincrono vuelva a
+  // renderizar y el modal aparezca sin depender de otro cambio.
   useEffect(() => {
-    if (!tourActive && pendingRef.current && !info) {
-      setInfo(pendingRef.current);
+    if (!tourActive && pending && !info) {
+      setInfo(pending);
     }
-  }, [tourActive, info]);
+  }, [tourActive, pending, info]);
 
   const close = async () => {
-    pendingRef.current = null;
+    setPending(null);
     setInfo(null);
     await UpdateService.markWhatsNewSeen().catch(() => {});
   };
