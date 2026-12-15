@@ -34,6 +34,67 @@ async function uuidFromString(input: string): Promise<string> {
   return `${chars.slice(0, 8).join('')}-${chars.slice(8, 12).join('')}-${chars.slice(12, 16).join('')}-${chars.slice(16, 20).join('')}-${chars.slice(20, 32).join('')}`;
 }
 
+// Verificacion directa del ID token de Firebase contra los certificados
+// de Google (RS256). No depende del endpoint tokeninfo, que rechazaba
+// los tokens validos de esta app (401 en los logs del panel).
+const FIREBASE_PROJECT = FIREBASE_PROJECT_ID || 'dsicario-cd723';
+let certsCache: { keys: Record<string, JsonWebKey>; expiresAt: number } | null = null;
+
+function b64urlToBytes(s: string): Uint8Array {
+  const b64 = s.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+  const bin = atob(padded);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+async function getGoogleCerts(): Promise<Record<string, JsonWebKey>> {
+  if (certsCache && certsCache.expiresAt > Date.now()) return certsCache.keys;
+  const res = await fetch('https://www.googleapis.com/oauth2/v3/certs');
+  if (!res.ok) throw new Error('certs status ' + res.status);
+  const jwks = await res.json().catch(() => null);
+  const keys: Record<string, JsonWebKey> = {};
+  for (const k of (jwks?.keys ?? [])) { if (k?.kid) keys[k.kid] = k; }
+  const cacheControl = res.headers.get('cache-control') ?? '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/);
+  const ttlMs = maxAgeMatch ? parseInt(maxAgeMatch[1], 10) * 1000 : 3600000;
+  certsCache = { keys, expiresAt: Date.now() + ttlMs };
+  return keys;
+}
+
+type FirebaseClaims = { email: string; uid: string; verified: boolean };
+
+async function verifyFirebaseToken(token: string): Promise<FirebaseClaims> {
+  const parts = token.split('.');
+  if (parts.length !== 3) throw new Error('formato');
+  const header = JSON.parse(new TextDecoder().decode(b64urlToBytes(parts[0]))) as Record<string, unknown>;
+  const kid = String(header.kid ?? '');
+  if (String(header.alg ?? '') !== 'RS256' || !kid) throw new Error('header');
+  const certs = await getGoogleCerts();
+  const jwk = certs[kid];
+  if (!jwk) throw new Error('certificado no encontrado');
+  const key = await crypto.subtle.importKey(
+    'jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']
+  );
+  const ok = await crypto.subtle.verify(
+    'RSASSA-PKCS1-v1_5', key,
+    b64urlToBytes(parts[2]) as BufferSource,
+    b64urlToBytes(parts[0] + '.' + parts[1]) as BufferSource
+  );
+  if (!ok) throw new Error('firma');
+  const payload = JSON.parse(new TextDecoder().decode(b64urlToBytes(parts[1]))) as Record<string, unknown>;
+  const now = Math.floor(Date.now() / 1000);
+  if (typeof payload.exp !== 'number' || payload.exp <= now) throw new Error('expirado');
+  if (String(payload.iss ?? '') !== `https://securetoken.google.com/${FIREBASE_PROJECT}`) throw new Error('emisor');
+  const aud = String(payload.aud ?? '');
+  if (aud !== FIREBASE_PROJECT && aud !== FIREBASE_PROJECT_NUMBER) throw new Error('audiencia');
+  const email = String(payload.email ?? '').trim().toLowerCase();
+  const uid = String(payload.sub ?? '').trim();
+  if (!email || !uid) throw new Error('sin identidad');
+  return { email, uid, verified: payload.email_verified === true };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   if (req.method !== 'POST') return json({ error: 'solo POST' }, 405);
@@ -46,28 +107,20 @@ Deno.serve(async (req) => {
     if (!firebaseToken) return json({ error: 'falta firebase_token' }, 400);
     if (!SUPABASE_URL || !SERVICE_KEY) return json({ error: 'servidor no configurado' }, 500);
 
-    // 1) Verificar el ID token de Firebase con Google.
-    const infoRes = await fetch(
-      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(firebaseToken)}`
-    );
-    if (!infoRes.ok) return json({ error: 'token de Firebase invalido' }, 401);
-    const info = await infoRes.json().catch(() => null);
-    const email = String(info?.email ?? '').trim().toLowerCase();
-    const uid = String(info?.user_id ?? info?.sub ?? '').trim();
-    const iss = String(info?.iss ?? '');
-    if (!email || !uid) return json({ error: 'token sin identidad' }, 401);
-    if (!iss.includes('securetoken.google.com')) return json({ error: 'emisor no reconocido' }, 401);
+    // 1) Verificar el ID token de Firebase (firma RS256 con Google).
     // Sin exigir email_verified en Fase 0: las cuentas Firebase por
     // correo/contrasena suelen estar sin verificar y eso bloqueaba la
-    // creacion del espejo. El token ya viene verificado por Google
-    // (firma y expiracion); el endurecimiento por correo confirmado
-    // va con las politicas finas de Fase 2.
-    // Endurecimiento opcional: si se configuran el proyecto/numer de
-    // Firebase, el aud del token debe coincidir con uno de los dos.
-    const audOk = [FIREBASE_PROJECT_ID, FIREBASE_PROJECT_NUMBER].filter(Boolean);
-    if (audOk.length && !audOk.includes(String(info?.aud ?? ''))) {
-      return json({ error: 'audiencia no reconocida' }, 401);
+    // creacion del espejo. El endurecimiento por correo confirmado va
+    // con las politicas finas de Fase 2.
+    let claims: FirebaseClaims;
+    try {
+      claims = await verifyFirebaseToken(firebaseToken);
+    } catch (e) {
+      console.error('[firebase-session] verificacion fallo:', (e as Error)?.message ?? e);
+      return json({ error: 'token de Firebase invalido' }, 401);
     }
+    const email = claims.email;
+    const uid = claims.uid;
 
     const adminHeaders = {
       apikey: SERVICE_KEY,
