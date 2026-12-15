@@ -97,7 +97,6 @@ type FirebaseClaims = { email: string; uid: string; verified: boolean };
 
 async function verifyFirebaseToken(token: string): Promise<FirebaseClaims> {
   const parts = token.split('.');
-  console.error('[firebase-session] token parts:', parts.map((p) => p.length).join(','), 'head:', (parts[0] ?? '').slice(0, 8));
   if (parts.length !== 3) throw new Error('formato');
   const header = JSON.parse(new TextDecoder().decode(b64urlToBytes(parts[0]))) as Record<string, unknown>;
   const kid = String(header.kid ?? '');

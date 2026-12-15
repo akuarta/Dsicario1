@@ -1,13 +1,12 @@
 # DSicario — Plan de protección de Supabase (RLS)
 
-> Estado: **Fase 0 preparada en código (15/12/2026), despliegue pendiente
-> del propietario.** El puente de identidad va por Edge Function
-> (`supabase/functions/firebase-session/`): sin desplegarla, la app sigue
-> con la anon key como hoy. El SQL de Fase 1 **no** se corre hasta que la
-> build con el puente esté instalada en todos los aparatos. Se aplica por
-> fases, verificando el flujo completo (cliente → Centro → cocina →
-> inventario → rider → Mis Compras) tras cada fase, en web **y** en
-> teléfono, antes de pasar a la siguiente.
+> Estado: **Fase 0 desplegada y verificada (15/12/2026)**. La Edge Function
+> `firebase-session` está activa y la cuenta espejo del Owner ya se creó vía
+> el puente (`bridged_from: firebase-session`). El SQL de Fase 1 **no** se
+> corre hasta que la build con el puente esté instalada en todos los
+> aparatos. Se aplica por fases, verificando el flujo completo (cliente →
+> Centro → cocina → inventario → rider → Mis Compras) tras cada fase, en web
+> **y** en teléfono, antes de pasar a la siguiente.
 
 ## 1. Estado medido (10/12/2026)
 
