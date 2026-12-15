@@ -372,6 +372,8 @@ const OwnerHomeScreen = ({ navigation }) => {
     presenceText: { fontSize: 12, fontWeight: '700' },
     emailText: { fontSize: 11, color: colors.text.secondary, flexShrink: 1 },
     menuBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.18)', justifyContent: 'center', alignItems: 'center', marginRight: 10 },
+    gestionBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(255,255,255,0.18)', borderRadius: 18, paddingHorizontal: 12, paddingVertical: 9, marginLeft: 10 },
+    gestionBtnText: { color: '#FFF', fontWeight: '900', fontSize: 12 },
     taskLine: { fontSize: 13, color: colors.text.primary, marginTop: 5 },
     taskSlow: { color: '#E63946', fontWeight: '800' },
     noTask: { fontSize: 13, color: colors.text.secondary, marginTop: 5, fontStyle: 'italic' },
@@ -621,6 +623,15 @@ const OwnerHomeScreen = ({ navigation }) => {
               {myEmail ? `${myEmail} · ` : ''}{txt.ownerHomeSubtitle || 'Quién está activo, qué hace y cuánto lleva'}
             </Text>
           </View>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('GestionTab')}
+            style={styles.gestionBtn}
+            accessibilityRole="button"
+            accessibilityLabel={txt.ownerHomeGestion || 'Panel de Gestión'}
+          >
+            <FontAwesome5 name="tools" size={15} color="#FFF" />
+            <Text style={styles.gestionBtnText}>{txt.ownerHomeGestion || 'Gestión'}</Text>
+          </TouchableOpacity>
         </View>
         <View style={styles.summaryRow}>
           <View style={styles.summaryChip}>
