@@ -111,7 +111,9 @@ async function verifyFirebaseToken(token: string): Promise<FirebaseClaims> {
   const ok = await crypto.subtle.verify(
     'RSASSA-PKCS1-v1_5', key,
     b64urlToBytes(parts[2]) as BufferSource,
-    b64urlToBytes(parts[0] + '.' + parts[1]) as BufferSource
+    // La entrada firmada son los bytes ASCII "header.payload" tal cual
+    // (con su punto separador), NO una decodificacion base64 de eso.
+    new TextEncoder().encode(parts[0] + '.' + parts[1]) as BufferSource
   );
   if (!ok) throw new Error('firma');
   const payload = JSON.parse(new TextDecoder().decode(b64urlToBytes(parts[1]))) as Record<string, unknown>;
