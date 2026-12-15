@@ -198,6 +198,21 @@ const sbSanitizeRow = (data) => {
 
 const sbRequest = async (path, opts = {}) => {
   if (_sbTokenReady) { try { await _sbTokenReady; } catch (e) {} }
+  // Si el JWT de sesion caduco (pestaña abierta por horas), renovarlo
+  // antes de pedir: sin esto Supabase responde 401 y la escritura cae
+  // solo a Google, dividiendo el dato (R13).
+  if (_sbAccessToken) {
+    try {
+      const mid = _sbAccessToken.split('.')[1];
+      if (mid) {
+        const payload = JSON.parse(atob(mid.replace(/-/g, '+').replace(/_/g, '/')));
+        if (payload?.exp && payload.exp * 1000 < Date.now() + 60000) {
+          const { data } = await getSupabaseClient().auth.refreshSession();
+          if (data?.session?.access_token) _sbAccessToken = data.session.access_token;
+        }
+      }
+    } catch (e) {}
+  }
   const res = await fetchWithTimeout(`${CONFIG.SUPABASE_URL}/rest/v1/${path}`, {
     method: opts.method || 'GET',
     headers: {
@@ -229,12 +244,28 @@ const sbUpsertRow = async (table, row, idCol, idVal) => {
       return { success: true, data: [] };
     }
   }
-  const created = await sbRequest(`${table}`, {
-    method: 'POST',
-    body: row,
-    headers: { Prefer: 'return=representation' },
-  });
-  return { success: true, data: created };
+  try {
+    const created = await sbRequest(`${table}`, {
+      method: 'POST',
+      body: row,
+      headers: { Prefer: 'return=representation' },
+    });
+    return { success: true, data: created };
+  } catch (e) {
+    // Carrera entre aparatos: la fila aparecio despues del chequeo y el
+    // indice unico la rechazo (409/23505). Actualizar esa misma fila en
+    // vez de duplicar o caer al respaldo (R13: nada duplicado).
+    const msg = String(e?.message || '');
+    if (/Supabase 409|23505|duplicate key/i.test(msg) && idVal !== undefined && idVal !== null && String(idVal) !== '') {
+      const patched = await sbRequest(`${table}?${idCol}=eq.${encodeURIComponent(String(idVal))}`, {
+        method: 'PATCH',
+        body: row,
+        headers: { Prefer: 'return=representation' },
+      });
+      return { success: true, data: patched, deduped: true };
+    }
+    throw e;
+  }
 };
 
 const sbExecuteAction = async (table, payload, action) => {
