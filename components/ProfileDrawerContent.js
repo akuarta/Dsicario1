@@ -138,21 +138,21 @@ const ProfileDrawerContent = (props) => {
     // --- SECCIÓN CLIENTE (PARA TODOS O SI ESTÁ EN MODO CLIENTE) ---
     {
       id: 10,
-      title: 'Centro de Pedidos',
+      title: businessInfo?.texts?.drawerCenter || 'Centro de Pedidos',
       icon: 'map-marked-alt',
       onPress: () => navigate('PedidosTab'),
       visible: (isAdmin || isCocina || isDelivery) && !isClientMode,
     },
     {
       id: 1,
-      title: 'Comprar / Menú',
+      title: businessInfo?.texts?.drawerBuy || 'Comprar / Menú',
       icon: 'store',
       onPress: () => navigate('InicioTab'),
       visible: isClientMode || !isStaff || isAdmin
     },
     {
       id: 13,
-      title: 'Mi Carrito',
+      title: businessInfo?.texts?.drawerCart || 'Mi Carrito',
       icon: 'shopping-cart',
       onPress: () => navigate('CarritoTab'),
       showBadge: totalItems > 0,
@@ -161,34 +161,34 @@ const ProfileDrawerContent = (props) => {
     },
     {
       id: 2,
-      title: 'Historial de Compras',
+      title: businessInfo?.texts?.drawerHistory || 'Historial de Compras',
       icon: 'history',
       onPress: () => navigate('Historial'),
       visible: isClientMode || !isStaff
     },
     {
       id: 3,
-      title: 'Favoritos',
+      title: businessInfo?.texts?.drawerFavorites || 'Favoritos',
       icon: 'heart',
       onPress: () => navigate('Favoritos'),
       visible: isClientMode || !isStaff
     },
     {
       id: 4,
-      title: 'Inventario Inteligente',
+      title: businessInfo?.texts?.drawerInventory || 'Inventario Inteligente',
       icon: 'boxes',
       onPress: () => navigateDirect('Inventory'),
       visible: isAdmin
     },
     {
       id: 5,
-      title: 'Configuraciones',
+      title: businessInfo?.texts?.drawerSettings || 'Configuraciones',
       icon: 'cog',
       onPress: () => navigate('Configuracion'),
     },
     {
       id: 6,
-      title: 'Vaciar Carrito',
+      title: businessInfo?.texts?.drawerClearCart || 'Vaciar Carrito',
       icon: 'trash',
       onPress: handleClearCart,
       isDestructive: true,
@@ -196,7 +196,7 @@ const ProfileDrawerContent = (props) => {
     },
     {
       id: 7,
-      title: 'Acerca de',
+      title: businessInfo?.texts?.drawerAbout || 'Acerca de',
       icon: 'info-circle',
       onPress: () => showAlert('DSicario v1.0', 'Aplicación de e-commerce desarrollada con React Native\n\n© 2024 DSicario'),
     },
@@ -508,7 +508,7 @@ const ProfileDrawerContent = (props) => {
           }}
         >
           <FontAwesome5 name="sign-out-alt" size={20} color={colors.text?.secondary || '#666'} style={{ marginRight: 16 }} />
-          <Text style={[styles.menuItemTitle, { color: colors.text?.secondary || '#666' }]}>Cerrar Sesión</Text>
+          <Text style={[styles.menuItemTitle, { color: colors.text?.secondary || '#666' }]}>{businessInfo?.texts?.drawerLogout || 'Cerrar Sesión'}</Text>
         </TouchableOpacity>
       </ScrollView>
 
