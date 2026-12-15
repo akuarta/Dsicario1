@@ -41,12 +41,26 @@ const FIREBASE_PROJECT = FIREBASE_PROJECT_ID || 'dsicario-cd723';
 let certsCache: { keys: Record<string, JsonWebKey>; expiresAt: number } | null = null;
 
 function b64urlToBytes(s: string): Uint8Array {
-  const b64 = s.replace(/-/g, '+').replace(/_/g, '/');
-  const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
-  const bin = atob(padded);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes;
+  // Manual en vez de atob: el atob del runtime de Edge rechazaba
+  // segmentos validos ("Failed to decode base64" en los logs).
+  const clean = s.replace(/\s+/g, '').replace(/=+$/, '');
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const lookup: Record<string, number> = {};
+  for (let i = 0; i < alphabet.length; i++) lookup[alphabet[i]] = i;
+  const bytes: number[] = [];
+  let buffer = 0;
+  let bits = 0;
+  for (const ch of clean) {
+    const val = lookup[ch];
+    if (val === undefined) throw new Error('base64url caracter invalido');
+    buffer = (buffer << 6) | val;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((buffer >> bits) & 0xff);
+    }
+  }
+  return Uint8Array.from(bytes);
 }
 
 async function getGoogleCerts(): Promise<Record<string, JsonWebKey>> {
