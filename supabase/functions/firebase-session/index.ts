@@ -51,14 +51,24 @@ function b64urlToBytes(s: string): Uint8Array {
 
 async function getGoogleCerts(): Promise<Record<string, JsonWebKey>> {
   if (certsCache && certsCache.expiresAt > Date.now()) return certsCache.keys;
-  const res = await fetch('https://www.googleapis.com/oauth2/v3/certs');
-  if (!res.ok) throw new Error('certs status ' + res.status);
-  const jwks = await res.json().catch(() => null);
   const keys: Record<string, JsonWebKey> = {};
-  for (const k of (jwks?.keys ?? [])) { if (k?.kid) keys[k.kid] = k; }
-  const cacheControl = res.headers.get('cache-control') ?? '';
-  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/);
-  const ttlMs = maxAgeMatch ? parseInt(maxAgeMatch[1], 10) * 1000 : 3600000;
+  let ttlMs = 3600000;
+  // Los ID tokens de Firebase se firman con el JWKS de securetoken;
+  // oauth2/v3/certs trae otro conjunto de kids. Se leen ambas fuentes.
+  const urls = [
+    'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com',
+    'https://www.googleapis.com/oauth2/v3/certs',
+  ];
+  for (const u of urls) {
+    const res = await fetch(u).catch(() => null);
+    if (!res?.ok) continue;
+    const jwks = await res.json().catch(() => null);
+    for (const k of (jwks?.keys ?? [])) { if (k?.kid) keys[k.kid] = k; }
+    const cc = res.headers.get('cache-control') ?? '';
+    const m = cc.match(/max-age=(\d+)/);
+    if (m) ttlMs = Math.min(ttlMs, parseInt(m[1], 10) * 1000);
+  }
+  if (!Object.keys(keys).length) throw new Error('certs vacios');
   certsCache = { keys, expiresAt: Date.now() + ttlMs };
   return keys;
 }
