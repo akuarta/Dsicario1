@@ -244,12 +244,33 @@ const sbExecuteAction = async (table, payload, action) => {
 };
 
 const sbMirrorToGas = (payload, action) => {
-  const doGas = (p) => fetchWithTimeout(CONFIG.GAS_API_URL, {
-    method: 'POST',
-    redirect: 'follow',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(p),
-  }).catch((e) => console.log('[Supabase] mirror GAS fallo:', e?.message));
+  // R13: se agrega/cambia/borra en una parte y es en todo. El espejo
+  // reintenta hasta 3 veces para que Google nunca quede atras de
+  // Supabase (nada atrapado en una sola fuente).
+  const doGas = async (p) => {
+    for (let intento = 1; intento <= 3; intento++) {
+      try {
+        const resp = await fetchWithTimeout(CONFIG.GAS_API_URL, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(p),
+        });
+        let ok = resp?.ok !== false;
+        if (ok && resp?.json) {
+          try {
+            const j = await resp.json();
+            if (j && j.success === false) ok = false;
+          } catch (e) {}
+        }
+        if (ok) return;
+        console.log(`[Supabase] mirror GAS sin confirmar (intento ${intento})`);
+      } catch (e) {
+        console.log(`[Supabase] mirror GAS fallo (intento ${intento}):`, e?.message);
+      }
+      if (intento < 3) await new Promise((res) => setTimeout(res, 1200 * intento));
+    }
+  };
   if (action === 'DELETE_MANY') {
     const ids = ((payload.data && payload.data.ids) || payload.ids || []);
     const idField = payload.idField || 'ID_Pedido';

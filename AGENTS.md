@@ -197,4 +197,13 @@ Excepción única: textos puramente estructurales sin significado de
 negocio (p. ej. el nombre técnico de un botón genérico “Aceptar”)
 pueden vivir en el código; todo lo demás, a datos.
 
+R13. **Se agrega en una parte y es en todo: nada atrapado ni
+duplicado.** Todo dato se maneja igual en toda la app desde el
+servidor: lo que se crea, cambia o borra en un aparato o pantalla
+aparece igual en todos los demás (Supabase primario + espejo
+Google), sin quedarse atrapado en una sola fuente y sin duplicarse
+ni en filas ni en columnas. Si un dato existe solo en un lado, está
+atrapado: se replica o se elimina en ambos lados hasta que las
+fuentes coincidan. Borrar en una parte = borrar en todas.
+
 
