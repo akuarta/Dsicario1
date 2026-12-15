@@ -12,6 +12,6 @@ jobs:
         with:
           version: latest
       - name: Deploy Edge Function firebase-session
-        run: supabase functions deploy firebase-session --project-ref jiwvsomdgdkmaaeivsjy
+        run: supabase functions deploy firebase-session --project-ref jiwvsomdgdkmaaeivsjy --yes
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
