@@ -162,7 +162,14 @@ Deno.serve(async (req) => {
       body: JSON.stringify({ type: 'magiclink', email }),
     });
     const linkJson = await linkRes.json().catch(() => null);
-    const hashedToken = String(linkJson?.properties?.hashed_token ?? '');
+    // GoTrue actual devuelve el usuario plano con hashed_token arriba;
+    // versiones anteriores lo traen en properties. Aceptar ambas.
+    const hashedToken = String(
+      linkJson?.properties?.hashed_token ??
+      linkJson?.hashed_token ??
+      linkJson?.user?.properties?.hashed_token ??
+      ''
+    );
     if (!linkRes.ok || !hashedToken) {
       console.error('[firebase-session] generate_link fallo:', linkRes.status);
       return json({ error: 'no se pudo crear la sesion' }, 502);
@@ -172,7 +179,7 @@ Deno.serve(async (req) => {
       token_hash: hashedToken,
       hashed_token: hashedToken,
       email,
-      user_id: String(linkJson?.user?.id ?? mirrorId),
+      user_id: String(linkJson?.user?.id ?? linkJson?.id ?? mirrorId),
     });
   } catch (e) {
     console.error('[firebase-session] error interno:', (e as Error)?.message ?? e);
