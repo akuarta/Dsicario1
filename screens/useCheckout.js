@@ -293,7 +293,8 @@ export function useCheckout({ navigation, route }) {
             rider: selectedRiderRef.current || null,
             riderId: selectedRiderRef.current?.id_delivery || '',
           });
-          proposalIdsRef.current = null;
+          // NO soltar proposalIdsRef aqui: al pagar se necesita para
+          // formalizar el PED y archivar el trato con su ID formal.
           setRiderConfirmed(true);
           console.log('[Checkout] Rider aceptó');
         } else if (estado === 'rejected' || estado === 'rechazado' || estado === 'cancelled') {
@@ -580,6 +581,12 @@ export function useCheckout({ navigation, route }) {
             userId: userId || '',
             Cliente: username || 'Cliente App',
             Email: email || '',
+            Pedido_Items: JSON.stringify(cart.map(item => ({
+              nombre: isBusinessClosed ? `[PRE] ${item.nombre}` : item.nombre,
+              cantidad: item.cantidad ?? item.quantity ?? 1,
+              precio: item.precio ?? item.price ?? 0,
+              notas: item.notas || item.notes || ''
+            }))),
             items: cart,
             Total: finalTotal,
             Envio: costoEnvioCalculado,

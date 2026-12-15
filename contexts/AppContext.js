@@ -888,10 +888,18 @@ export const DataSyncProvider = ({ children }) => {
     mountedRef.current = true;
     syncAllData();
     
-    // Sin sondeo periodico (nada de cada 10s/60s): se sincroniza al
-    // abrir la app y cada vez que vuelve al frente (listener de abajo).
-    // Sondear en segundo plano hacia que el sistema matara el proceso.
+    // Sondeo ligero SOLO en primer plano: garantiza que los pedidos y
+    // cambios se vean entre dispositivos aunque el realtime no llegue.
+    // En segundo plano no corre (el sistema no mata el proceso).
+    let appState = AppState.currentState;
+    const SYNC_INTERVAL_MS = 20000;
+    const interval = setInterval(() => {
+      if (appState === 'active' && mountedRef.current && autoSyncRef.current) {
+        syncAllData();
+      }
+    }, SYNC_INTERVAL_MS);
     const handleAppStateChange = (nextState) => {
+      appState = nextState;
       if (nextState === 'active' && mountedRef.current && autoSyncRef.current) {
         syncAllData();
       }
@@ -907,6 +915,7 @@ export const DataSyncProvider = ({ children }) => {
 
     return () => {
       mountedRef.current = false;
+      clearInterval(interval);
       subscription.remove();
       if (typeof unsubFCM === 'function') unsubFCM();
     };

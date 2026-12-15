@@ -200,7 +200,7 @@ const sbExecuteAction = async (table, payload, action) => {
   }
 
   const row = sbSanitizeRow(data);
-  try {
+  const run = async () => {
     if (action === 'UPDATE') {
       const patched = await sbRequest(`${table}?${idCol}=eq.${encodeURIComponent(String(idVal))}`, {
         method: 'PATCH',
@@ -210,19 +210,37 @@ const sbExecuteAction = async (table, payload, action) => {
       if (Array.isArray(patched) && patched.length > 0) return { success: true, data: patched };
     }
 
+    // ADD de detalle = una fila por linea (nunca sobrescribir la anterior).
+    if (action === 'ADD' && table === 'pedido_detalle') {
+      const created = await sbRequest(`${table}`, {
+        method: 'POST',
+        body: row,
+        headers: { Prefer: 'return=representation' },
+      });
+      return { success: true, data: created };
+    }
+
     // ADD / UPSERT
     return await sbUpsertRow(table, row, idCol, idVal);
-  } catch (e) {
-    // Columna aun no creada en Supabase (p. ej. Stock maximo nuevo):
-    // quitarla y reintentar; el espejo a Google si la lleva completa.
-    const m = String(e?.message || '').match(/'([^']+)' column/);
-    if (m && m[1] in row) {
-      delete row[m[1]];
-      console.log('[Supabase] columna no existe aun, reintentando sin ella:', m[1]);
-      return sbUpsertRow(table, row, idCol, idVal);
+  };
+  // Columna aun no creada en Supabase: quitarla y reintentar TODAS las
+  // faltantes en bucle. Antes solo quitaba una; con dos o mas columnas
+  // nuevas la escritura fallaba y caia al respaldo Google, dividiendo
+  // los datos (el aparato A escribia en Google y todos leian Supabase).
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      return await run();
+    } catch (e) {
+      const m = String(e?.message || '').match(/'([^']+)' column/);
+      if (m && m[1] in row) {
+        delete row[m[1]];
+        console.log('[Supabase] columna no existe aun, reintentando sin ella:', m[1]);
+        continue;
+      }
+      throw e;
     }
-    throw e;
   }
+  throw new Error('Supabase: demasiadas columnas inexistentes');
 };
 
 const sbMirrorToGas = (payload, action) => {
@@ -271,6 +289,49 @@ const sbFetchCoreTables = async () => {
   const out = {};
   results.forEach(([sheetKey, rows]) => { out[sheetKey] = rows; });
   return out;
+};
+
+// Fusion de filas del nucleo: Supabase manda en la EXISTENCIA de la
+// fila y en los valores de sus columnas; el respaldo (cache previa o
+// Google) solo aporta los campos que Supabase aun no tiene como
+// columna (propina, ultima conexion, comisiones...). Asi el MISMO
+// dato se lee completo en toda la app y ninguna escritura queda a
+// medias entre dos fuentes mientras falten esas columnas.
+const CORE_ID_FIELDS = {
+  pedidos: ['id_pedido', 'ID_Pedido'],
+  tratos: ['id_trato', 'ID_Trato'],
+  usuarios: ['emailuser', 'EmailUser'],
+  productos: ['id_producto', 'ID_Producto'],
+  almacen: ['idmp', 'IDmp'],
+  recetas: ['idrecetas', 'IDRecetas'],
+};
+const normRowKey = (k) => String(k).toLowerCase().replace(/[_\s]/g, '');
+const mergeCoreRows = (prevRows, newRows, tableKey) => {
+  const fields = CORE_ID_FIELDS[String(tableKey || '').toLowerCase()];
+  if (!fields || !Array.isArray(newRows)) return newRows;
+  const idOf = (row) => {
+    if (!row || typeof row !== 'object') return '';
+    for (const f of fields) {
+      const v = row[f];
+      if (v !== undefined && v !== null && String(v).trim() !== '') return String(v).trim().toLowerCase();
+    }
+    return '';
+  };
+  const prevById = new Map();
+  (Array.isArray(prevRows) ? prevRows : []).forEach((r) => {
+    const id = idOf(r);
+    if (id && !prevById.has(id)) prevById.set(id, r);
+  });
+  return newRows.map((row) => {
+    const prev = prevById.get(idOf(row));
+    if (!prev) return row;
+    const present = new Set(Object.keys(row).map(normRowKey));
+    const merged = { ...row };
+    for (const k of Object.keys(prev)) {
+      if (!present.has(normRowKey(k))) merged[k] = prev[k];
+    }
+    return merged;
+  });
 };
 
 export const gasPost = async (payload) => {
@@ -411,8 +472,8 @@ const fetchAndPersistData = async () => {
         const core = await sbFetchCoreTables();
         const base = (apiCache.allData?.data && typeof apiCache.allData.data === 'object') ? apiCache.allData.data : {};
         data = { ...base, success: true };
-        const keyMap = { productos: 'productos', pedidos: 'Pedidos', pedido_detalle: 'pedido detalle', almacen: 'Almacen', recetas: 'Recetas', usuarios: 'Usuarios' };
-        Object.entries(core).forEach(([t, rows]) => { data[keyMap[t] || t] = rows; });
+        const keyMap = { productos: 'productos', pedidos: 'Pedidos', pedido_detalle: 'pedido detalle', almacen: 'Almacen', recetas: 'Recetas', usuarios: 'Usuarios', tratos: 'Tratos' };
+        Object.entries(core).forEach(([t, rows]) => { data[keyMap[t] || t] = mergeCoreRows(base[keyMap[t] || t], rows, t); });
         if (!backgroundFetchInProgress) {
           backgroundFetchInProgress = true;
           fetch(`${CONFIG.GAS_API_URL}`, { redirect: 'follow' })
@@ -420,7 +481,10 @@ const fetchAndPersistData = async () => {
             .then((gasData) => {
               if (gasData && typeof gasData === 'object' && apiCache.allData?.data) {
                 const merged = { ...gasData };
-                Object.values(keyMap).forEach((k) => { if (Array.isArray(data[k])) merged[k] = data[k]; });
+                // Supabase manda; Google solo completa los campos que
+                // aun no son columna en Supabase (sin resurrectar
+                // filas borradas: la existencia la decide Supabase).
+                Object.entries(keyMap).forEach(([t, k]) => { if (Array.isArray(data[k])) merged[k] = mergeCoreRows(gasData[k], data[k], t); });
                 apiCache.allData = { data: merged, timestamp: Date.now() };
                 AsyncStorage.setItem(PERSIST_CACHE_KEY, JSON.stringify(merged)).catch(() => {});
               }
@@ -935,14 +999,30 @@ const productsEqual = (a, b) => {
  */
 export const getNextId = async (sheetName, prefix) => {
   try {
-    const response = await fetchWithTimeout(`${CONFIG.GAS_API_URL}?sheet=${sheetName}`, { redirect: 'follow' });
-    const data = await response.json();
-    const rows = resolveSheetData(data, sheetName);
-    const maxNum = rows.reduce((max, row) => {
-      const id = row[Object.keys(row).find(k => k.toLowerCase() === 'id') || Object.keys(row)[0]];
-      if (id) {
-        const num = parseInt(String(id).replace(/[^0-9]/g, ''), 10);
-        return isNaN(num) ? max : Math.max(max, num);
+    let rows;
+    if (CONFIG.DATA_SOURCE === 'supabase' && sbTableForSheet(sheetName)) {
+      // Supabase es la fuente primaria: generar el ID contra sus filas
+      // y no contra el espejo viejo de Google (que iba atrasado).
+      rows = await fetchSheetRows(sheetName);
+    } else {
+      const response = await fetchWithTimeout(`${CONFIG.GAS_API_URL}?sheet=${sheetName}`, { redirect: 'follow' });
+      const data = await response.json();
+      rows = resolveSheetData(data, sheetName);
+    }
+    const upPrefix = String(prefix || '').toUpperCase();
+    // Solo cuentan IDs cortos del MISMO prefijo (PED01, PED02…): un
+    // ORD-…, un UID de Firebase o una marca de tiempo vieja
+    // (PED1780808754310) no deben inflar ni chocar la numeracion.
+    const pattern = new RegExp(`^${upPrefix}(\\d{1,5})$`);
+    const maxNum = (rows || []).reduce((max, row) => {
+      if (!row || typeof row !== 'object') return max;
+      for (const v of Object.values(row)) {
+        if (typeof v !== 'string' && typeof v !== 'number') continue;
+        const m = String(v).trim().toUpperCase().match(pattern);
+        if (m) {
+          const n = parseInt(m[1], 10);
+          if (!isNaN(n) && n > max) max = n;
+        }
       }
       return max;
     }, 0);

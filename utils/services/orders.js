@@ -380,6 +380,19 @@ export const processInventoryDeduction = async (orderId, knownItems = null) => {
 // tras confirmarse, con codigo formal). Trato = negociacion previa
 // con su PROPIO ID (TRT-...): guarda activos y cancelados. Un trato
 // RECHAZADO no se guarda jamas: ni archivo ni fila.
+// Limpia claves duplicadas por mayusculas (row de Supabase puede traer
+// 'estado' y al agregar 'Estado' se crearia estado_2 en la tabla).
+const tratoRowForWrite = (row, forced = {}) => {
+  const out = {};
+  const forcedLower = new Set(Object.keys(forced).map(k => k.toLowerCase()));
+  for (const [k, v] of Object.entries(row || {})) {
+    const kl = k.toLowerCase();
+    if (forcedLower.has(kl) && k !== Object.keys(forced).find(f => f.toLowerCase() === kl)) continue;
+    out[k] = v;
+  }
+  return { ...out, ...forced };
+};
+
 export const archiveTrato = async (orderId, finalEstado, formalId = '') => {
   if (String(finalEstado || '').toLowerCase() === 'rechazado') return;
   try {
@@ -391,7 +404,11 @@ export const archiveTrato = async (orderId, finalEstado, formalId = '') => {
       action: 'UPSERT',
       sheet: 'Tratos',
       idField: 'ID_Trato',
-      data: { ...row, ID_Trato: `TRT-${cleanId.replace(/^ORD-/i, '')}`, Estado: finalEstado, ID_Pedido_Formal: formalId || '' },
+      data: tratoRowForWrite(row, {
+        ID_Trato: `TRT-${cleanId.replace(/^ORD-/i, '')}`,
+        Estado: finalEstado,
+        ID_Pedido_Formal: formalId || '',
+      }),
     });
   } catch (e) {
     console.warn('[Trato] archivo fallo:', e?.message || e);
@@ -420,7 +437,10 @@ export const syncTratoCancel = async (formalId) => {
       action: 'UPSERT',
       sheet: 'Tratos',
       idField: 'ID_Trato',
-      data: { ...row, ID_Trato: String(row.id_trato || row.ID_Trato || cleanFormal), Estado: 'cancelado' },
+      data: tratoRowForWrite(row, {
+        ID_Trato: String(row.id_trato || row.ID_Trato || cleanFormal),
+        Estado: 'cancelado',
+      }),
     });
   } catch (e) {
     console.warn('[Trato] sync cancel fallo:', e?.message || e);
@@ -497,12 +517,11 @@ const processKitchenOrders = (rawOrders, rawItems) => {
     .filter(order => {
       const excelStatus = getRobustProp(order, 'Estado') || getRobustProp(order, 'estado pedido') || '';
       const status = STATUS_MAP.fromExcel(excelStatus);
-      const orderDate = getRobustProp(order, 'Fecha') || '';
-      const todayStr = new Date().toLocaleDateString();
-      const isCompleted = ['delivered', 'entregado', 'completed'].includes(status);
       const isCancelled = ['cancelled', 'cancelado_cliente'].includes(status);
       if (isCancelled) return false;
-      if (isCompleted && orderDate && orderDate !== todayStr) return false;
+      // Los entregados NO se ocultan por fecha: la Central (pestaña
+      // ENTREGADO) debe verlos igual que el cliente en Mis Compras,
+      // sin depender del formato de fecha de cada aparato.
       return true;
     })
     .map(order => {
@@ -1525,9 +1544,9 @@ export const saveOrder = async (orderData) => {
     const itemsList = orderData.items || [];
     const itemsJson = JSON.stringify(itemsList.map(it => ({
       nombre: it.nombre,
-      cantidad: it.cantidad,
-      precio: it.precio,
-      notas: it.notas || ''
+      cantidad: it.cantidad ?? it.quantity ?? 1,
+      precio: it.precio ?? it.price ?? 0,
+      notas: it.notas || it.notes || ''
     })));
     
     const payload = {

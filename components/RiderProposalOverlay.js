@@ -244,9 +244,14 @@ const RiderProposalOverlay = () => {
     };
 
     poll(true);
+    // Sondeo ligero en primer plano para que la propuesta aparezca
+    // aunque el repartidor tenga la app abierta y el push no llegue.
+    // En segundo plano el poll() no hace nada (guarda AppState).
+    const interval = setInterval(() => poll(false), 10000);
     const sub = AppState.addEventListener('change', (s) => { if (s === 'active') poll(true); });
 
     return () => {
+      clearInterval(interval);
       sub.remove();
     };
   }, [isRider, userId, activeStaffMode]);
