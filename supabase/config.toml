@@ -1,0 +1,6 @@
+project_id = "jiwvsomdgdkmaaeivsjy"
+
+[functions.firebase-session]
+# El gateway no exige JWT de Supabase: la funcion verifica por dentro
+# el ID token de Firebase (auth propio), como recomienda el panel.
+verify_jwt = false
