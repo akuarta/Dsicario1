@@ -55,10 +55,13 @@ Deno.serve(async (req) => {
     const email = String(info?.email ?? '').trim().toLowerCase();
     const uid = String(info?.user_id ?? info?.sub ?? '').trim();
     const iss = String(info?.iss ?? '');
-    const verified = info?.email_verified === true || info?.email_verified === 'true';
     if (!email || !uid) return json({ error: 'token sin identidad' }, 401);
     if (!iss.includes('securetoken.google.com')) return json({ error: 'emisor no reconocido' }, 401);
-    if (!verified) return json({ error: 'email no verificado' }, 403);
+    // Sin exigir email_verified en Fase 0: las cuentas Firebase por
+    // correo/contrasena suelen estar sin verificar y eso bloqueaba la
+    // creacion del espejo. El token ya viene verificado por Google
+    // (firma y expiracion); el endurecimiento por correo confirmado
+    // va con las politicas finas de Fase 2.
     // Endurecimiento opcional: si se configuran el proyecto/numer de
     // Firebase, el aud del token debe coincidir con uno de los dos.
     const audOk = [FIREBASE_PROJECT_ID, FIREBASE_PROJECT_NUMBER].filter(Boolean);
@@ -81,6 +84,10 @@ Deno.serve(async (req) => {
         id: mirrorId,
         email,
         email_confirm: true,
+        // Contrasena aleatoria solo para que el alta admin nunca sea
+        // rechazada por falta de password; nadie entra con ella (la
+        // sesion va por magiclink emitido aqui mismo).
+        password: crypto.randomUUID() + crypto.randomUUID(),
         user_metadata: { firebase_uid: uid, bridged_from: 'firebase-session' },
       }),
     });
