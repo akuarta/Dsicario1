@@ -11,7 +11,8 @@ import {
   ActivityIndicator,
   Alert,
   Platform,
-  StatusBar
+  StatusBar,
+  Switch
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
@@ -19,7 +20,7 @@ import { useThemeMode } from '../contexts/ThemeContext';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
 import GlassPanel from '../components/GlassPanel';
 import { fetchAllUsers, saveUser } from '../utils/api';
-import { useDataSync } from '../contexts/AppContext';
+import { useDataSync, useCart } from '../contexts/AppContext';
 import { useUser } from '../contexts/UserContext';
 import AccessDeniedScreen from '../components/AccessDeniedScreen';
 
@@ -33,6 +34,8 @@ const AdminUsersScreen = ({ navigation }) => {
   // asincrona, y un return temprano hace que el numero de hooks cambie entre
   // renders -> "Rendered more hooks than during the previous render" (pantalla en blanco).
   const { users, isSyncing, syncAllData, setUsers } = useDataSync();
+  const { businessInfo } = useCart() || {};
+  const txt = businessInfo?.texts || {};
   const [searchText, setSearchText] = useState('');
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
@@ -42,6 +45,16 @@ const AdminUsersScreen = ({ navigation }) => {
   const [userName, setUserName] = useState('');
   const [userId, setUserId] = useState('');
   const [userEmail, setUserEmail] = useState('');
+  const [comisionActiva, setComisionActiva] = useState(false);
+  const [comisionPct, setComisionPct] = useState('');
+
+  const toBool = (v) => v === true || ['true', 'si', 'sí', '1', 'yes'].includes(String(v ?? '').toLowerCase().trim());
+
+  // La comisión/incentivo aplica al personal, no a clientes.
+  const isStaffRole = (u) => {
+    const r = String(u?.UserType || u?.Rol || u?.role || u?.usertype || '').toLowerCase();
+    return ['admin', 'owner', 'dueño', 'cocina', 'cosina', 'cocinero', 'mesero', 'delivery', 'repartidor', 'rider'].some((k) => r.includes(k));
+  };
 
   const filteredUsers = useMemo(() => {
     if (!searchText) return users;
@@ -58,12 +71,23 @@ const AdminUsersScreen = ({ navigation }) => {
     setUserName(user.NombreUser || '');
     setUserId(user.ID_User || '');
     setUserEmail(user.EmailUser || '');
+    const activa = toBool(user['Comision_Activa'] ?? user.comision_activa);
+    const pctVal = user['Comision_Porcentaje'] ?? user.comision_porcentaje;
+    setComisionActiva(activa);
+    setComisionPct(pctVal === '' || pctVal == null ? '' : String(pctVal));
     setIsModalVisible(true);
   };
 
   const handleSave = async () => {
     if (!userName || !userId) {
       showAlert('Error', 'ID y Nombre son obligatorios');
+      return;
+    }
+
+    const staffEditing = isStaffRole(editingUser);
+    const pctNum = comisionPct === '' ? 0 : parseFloat(String(comisionPct).replace(',', '.'));
+    if (staffEditing && comisionActiva && (!Number.isFinite(pctNum) || pctNum <= 0 || pctNum > 100)) {
+      showAlert('Error', txt.commissionInvalid || 'El porcentaje de comisión debe estar entre 1 y 100.');
       return;
     }
 
@@ -75,6 +99,11 @@ const AdminUsersScreen = ({ navigation }) => {
         ID_User: userId,
         EmailUser: userEmail
       };
+      // Switch + % por empleado: se guardan como datos del servidor (R9).
+      if (staffEditing) {
+        updatedUser['Comision_Activa'] = comisionActiva;
+        updatedUser['Comision_Porcentaje'] = Number.isFinite(pctNum) ? pctNum : 0;
+      }
 
       await saveUser(updatedUser);
       
@@ -183,6 +212,13 @@ const AdminUsersScreen = ({ navigation }) => {
       backgroundColor: colors.background,
       color: colors.text.primary,
     },
+    commissionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginBottom: 12,
+    },
+    commissionTextWrap: { flex: 1, paddingRight: 12 },
+    commissionHint: { fontSize: 12, color: colors.text.secondary },
     modalActions: {
       flexDirection: 'row',
       justifyContent: 'space-between',
@@ -208,6 +244,11 @@ const AdminUsersScreen = ({ navigation }) => {
           <Text style={styles.userName}>{item.NombreUser || 'Sin Nombre'}</Text>
           <Text style={styles.userId}>ID: {item.ID_User}</Text>
           <Text style={styles.userEmail}>{item.EmailUser || 'Sin Email'}</Text>
+          {toBool(item['Comision_Activa'] ?? item.comision_activa) ? (
+            <Text style={{ fontSize: 11, color: colors.primary, marginTop: 2, fontWeight: 'bold' }}>
+              {`${txt.commissionLabel || 'Comisión'}: ${item['Comision_Porcentaje'] ?? item.comision_porcentaje ?? 0}%`}
+            </Text>
+          ) : null}
         </View>
         <FontAwesome5 name="edit" size={14} color={colors.text.secondary} />
       </GlassPanel>
@@ -287,6 +328,36 @@ const AdminUsersScreen = ({ navigation }) => {
               autoCapitalize="none"
               keyboardType="email-address"
             />
+
+            {isStaffRole(editingUser) ? (
+              <>
+                <View style={styles.commissionRow}>
+                  <View style={styles.commissionTextWrap}>
+                    <Text style={styles.inputLabel}>{txt.commissionLabel || 'INCENTIVO / COMISIÓN'}</Text>
+                    <Text style={styles.commissionHint}>
+                      {txt.commissionHint || 'Actívalo y define el % que gana por su trabajo.'}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={comisionActiva}
+                    onValueChange={setComisionActiva}
+                    trackColor={{ false: colors.border, true: colors.primary + '80' }}
+                    thumbColor={comisionActiva ? colors.primary : '#F4F3F4'}
+                  />
+                </View>
+
+                <Text style={styles.inputLabel}>{txt.commissionPercent || 'PORCENTAJE (%)'}</Text>
+                <TextInput
+                  style={[styles.inputField, !comisionActiva && { opacity: 0.5 }]}
+                  value={comisionPct}
+                  onChangeText={setComisionPct}
+                  editable={comisionActiva}
+                  keyboardType="numeric"
+                  placeholder="Ej. 5"
+                  placeholderTextColor="#999"
+                />
+              </>
+            ) : null}
 
             <View style={styles.modalActions}>
               <TouchableOpacity 

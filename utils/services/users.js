@@ -186,11 +186,7 @@ export const saveUser = async (userData) => {
       finalUserType = await getNextId('Usuarios', prefix);
     }
 
-    const payload = {
-      action: "UPSERT",
-      sheet: "Usuarios",
-      idField: "EmailUser",
-      data: {
+    const payloadData = {
         'ID_User': userData.id || userData.id_user || userData.email || `user_${Date.now()}`,
         'NombreUser': userData.username || userData.nombreuser || 'Usuario',
         'EmailUser': userData.email || userData.emailuser || '',
@@ -203,7 +199,19 @@ export const saveUser = async (userData) => {
         'DireccionUser': userData.direccion || userData.DireccionUser || '',
         'TelefonoUser': userData.telefono || userData.TelefonoUser || '',
         'Metodos_Pago': userData.metodos_pago || userData.Metodos_Pago || ''
-      }
+    };
+
+    // Comisión/incentivo por empleado: solo se envía cuando el llamador
+    // la trae explícita (edición del Owner). Así los guardados de sesión
+    // que no la incluyen no borran el switch ni el porcentaje.
+    if (userData['Comision_Activa'] !== undefined) payloadData['Comision_Activa'] = userData['Comision_Activa'];
+    if (userData['Comision_Porcentaje'] !== undefined) payloadData['Comision_Porcentaje'] = userData['Comision_Porcentaje'];
+
+    const payload = {
+      action: "UPSERT",
+      sheet: "Usuarios",
+      idField: "EmailUser",
+      data: payloadData
     };
     
     console.log('[API] Enviando usuario a Excel:', payload);

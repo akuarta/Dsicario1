@@ -629,10 +629,13 @@ export const getTipConfig = (businessInfo) => {
     try { cfg = JSON.parse(raw); } catch { cfg = {}; }
   }
   const pctRaw = Number(cfg.pct ?? businessInfo?.propinaPct ?? 10);
+  // Decisión del propietario: la propina obligatoria es SOLO para el
+  // mesero. Delivery no recibe propina aunque un dato viejo traiga
+  // `delivery: true`.
   return {
     pct: Number.isFinite(pctRaw) && pctRaw >= 0 && pctRaw <= 100 ? pctRaw : 10,
     mesero: cfg.mesero !== false,
-    delivery: cfg.delivery === true,
+    delivery: false,
   };
 };
 

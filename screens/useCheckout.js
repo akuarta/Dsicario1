@@ -481,7 +481,7 @@ export function useCheckout({ navigation, route }) {
         total: finalTotal,
         Propina_Monto: propina,
         Propina_Pct: propinaInfo.pct,
-        Propina_Para: deliveryType === 'delivery' ? (rider?.id_delivery || '') : (waiterActiveSession ? (userId || email || '') : ''),
+        Propina_Para: deliveryType === 'delivery' ? '' : (waiterActiveSession ? (userId || email || '') : ''),
         ID_Mesero: waiterActiveSession ? (userId || email || '') : '',
         Ref_Pago: voucherImage ? 'Voucher adjunto' : ''
       };
@@ -597,7 +597,7 @@ export function useCheckout({ navigation, route }) {
             Devuelta: isCashF ? devuelta : 0,
             Propina_Monto: propina,
             Propina_Pct: propinaInfo.pct,
-            Propina_Para: deliveryType === 'delivery' ? (selectedRider?.id_delivery || '') : (waiterActiveSession ? (userId || email || '') : ''),
+            Propina_Para: deliveryType === 'delivery' ? '' : (waiterActiveSession ? (userId || email || '') : ''),
             ID_Mesero: waiterActiveSession ? (userId || email || '') : '',
             Ref_Pago: paymentReference || (voucherImage ? 'Voucher adjunto' : ''),
             Notas: orderNote || '',
@@ -680,7 +680,7 @@ export function useCheckout({ navigation, route }) {
         Devuelta: (paymentType.toLowerCase().includes('efectivo') || paymentType === 'cash') ? devuelta : 0,
         Propina_Monto: propina,
         Propina_Pct: propinaInfo.pct,
-        Propina_Para: deliveryType === 'delivery' ? (selectedRider?.id_delivery || '') : (waiterActiveSession ? (userId || email || '') : ''),
+        Propina_Para: deliveryType === 'delivery' ? '' : (waiterActiveSession ? (userId || email || '') : ''),
         ID_Mesero: waiterActiveSession ? (userId || email || '') : '',
         Ref_Pago: voucherImage ? 'Voucher adjunto' : ''
       };

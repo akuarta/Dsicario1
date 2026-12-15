@@ -184,10 +184,16 @@ const OwnerHomeScreen = ({ navigation }) => {
       const key = email || uid || `${normId(u.NombreUser || u.nombreuser || u.username || 'x')}|${kind}`;
       const online = parseOnline(u['Online?'] ?? u.online ?? u.Online);
       const propinaPref = String(u['Propina_Pref'] || u.propinaPref || 'individual').trim().toLowerCase() === 'generalizada' ? 'generalizada' : 'individual';
+      // Comisión/incentivo por empleado (datos del servidor, R9): switch
+      // y porcentaje viven en la hoja Usuarios; nada fijo en el código.
+      const comisionActiva = parseOnline(u['Comision_Activa'] ?? u.comision_activa ?? u.Comision_Activa);
+      const comisionPctRaw = parseFloat(u['Comision_Porcentaje'] ?? u.comision_porcentaje ?? u.Comision_Porcentaje);
+      const comisionPct = Number.isFinite(comisionPctRaw) ? Math.min(100, Math.max(0, comisionPctRaw)) : 0;
       const prev = byKey.get(key);
       if (prev) {
         prev.online = prev.online || online;
         if (propinaPref === 'generalizada') prev.propinaPref = 'generalizada';
+        if (comisionActiva) { prev.comisionActiva = true; prev.comisionPct = comisionPct; }
         continue;
       }
       byKey.set(key, {
@@ -199,6 +205,8 @@ const OwnerHomeScreen = ({ navigation }) => {
         ids: new Set([email, uid, typeId].filter(Boolean)),
         online,
         propinaPref,
+        comisionActiva,
+        comisionPct,
       });
     }
 
@@ -227,12 +235,26 @@ const OwnerHomeScreen = ({ navigation }) => {
       const propinaHoyOwn = mine
         .filter((o) => isToday(parseOrderDate(o)) && o.propinaPara && emp.ids.has(normId(o.propinaPara)))
         .reduce((s, o) => s + (o.propinaMonto || 0), 0);
+      // Base de la comisión: ventas netas de hoy que atendió (sin
+      // propina ni envío, y sin pedidos cancelados). El % es el que
+      // el Owner fijó por empleado.
+      const ventasHoy = today
+        .filter((o) => !['cancelled', 'cancelado_cliente'].includes(String(o.estado || '').toLowerCase()))
+        .reduce(
+          (s, o) => s + Math.max(0, (o.total || 0) - (o.propinaMonto || 0) - (o.envio || 0)),
+          0
+        );
+      const comisionHoy = emp.comisionActiva && emp.comisionPct > 0
+        ? Math.round(ventasHoy * emp.comisionPct) / 100
+        : 0;
       return {
         ...emp,
         current,
         todayCount: today.length,
         propinaHoy: propinaHoyOwn,
         propinaHoyOwn,
+        ventasHoy,
+        comisionHoy,
         recentToday: today.slice(-3).reverse(),
         oldestMs,
         slow: oldestMs != null && oldestMs > 15 * 60000,
@@ -245,9 +267,9 @@ const OwnerHomeScreen = ({ navigation }) => {
       String(a.name).localeCompare(String(b.name))
     );
 
-    // Pozo de propina generalizada: lo de hoy de los que eligieron
-    // generalizada se reparte en partes iguales entre ellos.
-    const pooled = list.filter((e) => (e.kind === 'mesero' || e.kind === 'rider') && e.propinaPref === 'generalizada');
+    // Pozo de propina generalizada: solo meseros (decisión del Owner:
+    // la propina es para el mesero, delivery no recibe ni reparte pozo).
+    const pooled = list.filter((e) => e.kind === 'mesero' && e.propinaPref === 'generalizada');
     if (pooled.length > 0) {
       const pooledIds = new Set();
       pooled.forEach((e) => e.ids.forEach((id) => pooledIds.add(id)));
@@ -513,9 +535,14 @@ const OwnerHomeScreen = ({ navigation }) => {
           <View style={styles.metricsRow}>
             <Text style={styles.metricText}>{`${txt.ownerHomeToday || 'Hoy'}: ${emp.todayCount}`}</Text>
             <Text style={styles.metricText}>{`${txt.ownerHomeInProgress || 'En curso'}: ${emp.current.length}`}</Text>
-            {(emp.kind === 'mesero' || emp.kind === 'rider') ? (
+            {(emp.kind === 'mesero') ? (
               <Text style={styles.metricText}>
                 {`${txt.ownerHomeTipToday || 'Propina hoy'}: ${formatPrice(emp.propinaHoy || 0)}${emp.propinaPref === 'generalizada' ? ` (${txt.ownerHomeTipPooled || 'generalizada'})` : ''}`}
+              </Text>
+            ) : null}
+            {emp.comisionActiva && emp.comisionPct > 0 ? (
+              <Text style={styles.metricText}>
+                {`${txt.ownerHomeCommissionToday || 'Comisión hoy'}: ${formatPrice(emp.comisionHoy || 0)} (${emp.comisionPct}%)`}
               </Text>
             ) : null}
             {emp.oldestMs != null ? (
