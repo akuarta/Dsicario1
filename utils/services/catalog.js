@@ -514,8 +514,14 @@ export const fetchPendingTransfers = async () => {
     const rows = await fetchSheetRows('Transferencias');
     return (rows || []).filter(r => {
       const ev = String(r.Estado_Verif || r.estado_verif || '').toLowerCase().trim();
-      const pagado = String(r['Pagado?'] || r.pagado || '').toUpperCase();
-      return ev === 'esperando' || (!ev && pagado !== 'SI');
+      const pagado = String(r['Pagado?'] || r.pagado || '').toUpperCase().trim();
+      // Ya resueltas (aprobadas o rechazadas) NUNCA vuelven a la lista
+      // de pendientes: antes RECHAZADO contaba como pendiente porque
+      // el filtro solo excluia Pagado?=SI y dejaba basura de meses.
+      const terminal = ['SI', 'RECHAZADO'].includes(pagado) ||
+        ['aprobado', 'rechazado', 'completado', 'verificado'].includes(ev);
+      if (terminal) return false;
+      return ev === 'esperando' || !ev;
     }).map(r => ({
       idTransferencia: String(r.Id_tranf || r.id_tranf || ''),
       orderId: String(r.ID_Pedido || r.id_pedido || r.ID_Pedido || ''),
