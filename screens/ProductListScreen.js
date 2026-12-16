@@ -948,6 +948,38 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
       .reverse()
       .slice(0, 5);
 
+    if (isClientBlocked) {
+      return (
+        <View style={[globalStyles.container, { backgroundColor: colors.background }]}>
+          <StatusBar translucent backgroundColor="transparent" barStyle="light-content" />
+          <View style={styles.headerContainer}>
+            <View style={styles.homeLogoSection}>
+              <View style={styles.homeLogoBadge}>
+                <Image
+                  source={require('../assets/header_final.png')}
+                  style={styles.homeLogo}
+                  resizeMode="contain"
+                />
+              </View>
+            </View>
+          </View>
+          <View style={{ backgroundColor: darkMode ? colors.primary + '30' : '#2D0050', paddingVertical: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
+            <FontAwesome5 name="moon" size={14} color={darkMode ? colors.primary : '#B19CD9'} />
+            <Text style={{ color: darkMode ? colors.text.primary : '#E6E6FA', fontWeight: 'bold', fontSize: 13 }}>{businessInfo?.texts?.closedBanner || ''}</Text>
+          </View>
+          <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+            <FontAwesome5 name="moon" size={40} color={colors.primary} />
+            <Text style={{ color: colors.text.primary, fontWeight: '800', fontSize: 18, marginTop: 14, textAlign: 'center' }}>
+              {businessInfo?.texts?.closedBlockedTitle || ''}
+            </Text>
+            <Text style={{ color: colors.text.secondary, fontSize: 14, marginTop: 8, textAlign: 'center' }}>
+              {businessInfo?.texts?.closedBlockedBody || ''}
+            </Text>
+          </View>
+        </View>
+      );
+    }
+
     return (
       <View style={[globalStyles.container, { backgroundColor: colors.background }]}>
         <StatusBar translucent backgroundColor="transparent" barStyle="light-content" />
