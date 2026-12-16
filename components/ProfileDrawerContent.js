@@ -81,9 +81,7 @@ const ProfileDrawerContent = (props) => {
           openNow ? '☀️ Negocio Abierto' : '🌙 Modo Pre-orden',
           openNow
             ? 'El local está abierto y operando normalmente.'
-            : (!newValue
-              ? 'El local ahora está cerrado. Inicio y Explorar quedan bloqueados a solo pre-orden.'
-              : 'El horario del local lo mantiene cerrado en este momento.')
+            : 'El local está cerrado: todo el catálogo se puede pedir como pre-orden.'
         );
       } else {
         throw new Error(res?.message || 'Error en servidor');
