@@ -796,6 +796,19 @@ export const evalBusinessOpen = (businessInfo, now = new Date()) => {
   return false;
 };
 
+// Estado efectivo del negocio segun datos del servidor (R9):
+//  - 'cerrado'  : interruptor manual apagado (closed=true) — Inicio y
+//                 Explorar bloqueados a pre-orden de TODO el catalogo.
+//  - 'abierto'  : apertura manual o dentro del horario — todo normal.
+//  - 'preorden' : fuera de horario sin override manual — solo
+//                 productos marcados pre_orden.
+export const evalBusinessState = (businessInfo, now = new Date()) => {
+  const info = businessInfo || {};
+  if (info.closed === true) return 'cerrado';
+  if (info.aperturaManual === true) return 'abierto';
+  return evalBusinessOpen(info, now) ? 'abierto' : 'preorden';
+};
+
 /** Config de propina obligatoria (10% por defecto) desde datos del servidor. */
 export const getTipConfig = (businessInfo) => {
   const raw = businessInfo?.texts?.tipConfig;
