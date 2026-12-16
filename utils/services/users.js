@@ -102,6 +102,10 @@ export const fetchUserRoleByEmail = async (email) => {
 
     const boolOf = (v) => v === true || ['true', 'si', 'sí', '1', 'yes'].includes(String(v ?? '').toLowerCase().trim());
     const disponibleTrabajo = boolOf(getRobustProp(user, 'Disponible_Trabajo') || getRobustProp(user, 'disponible_trabajo'));
+    // Modos persistidos en servidor por cuenta (R5): NULL en la fila =
+    // aun no registrados desde ningun aparato -> undefined (no pisa lo local).
+    const staffModeRaw = getRobustProp(user, 'Staff_Mode') ?? getRobustProp(user, 'staff_mode');
+    const clientModeRaw = getRobustProp(user, 'Client_Mode') ?? getRobustProp(user, 'client_mode');
 
     return {
       id: getRobustProp(user, 'ID_User') || getRobustProp(user, 'ID_Usuario') || getRobustProp(user, 'id_user') || getRobustProp(user, 'id') || '',
@@ -115,6 +119,8 @@ export const fetchUserRoleByEmail = async (email) => {
       disponibleTrabajo,
       ultimaConexion: getRobustProp(user, 'Ultima_Conexion') || getRobustProp(user, 'ultima_conexion') || '',
       fotoUrl: getRobustProp(user, 'Foto_URL') || getRobustProp(user, 'foto_url') || '',
+      staffMode: staffModeRaw == null ? undefined : String(staffModeRaw),
+      clientMode: clientModeRaw == null ? undefined : boolOf(clientModeRaw),
       metodos_pago: getRobustProp(user, 'Metodos_Pago') || '',
       roleCounts: roleCounts // Pasamos los conteos al contexto
     };
@@ -194,7 +200,7 @@ export const setUserOnlineStatus = async (correctUserId, isOnline, email = null,
  * En línea = latido; Disponible = switch personal; Activo = autorización
  * del Owner. Son tres datos distintos.
  */
-const setUserWorkFlag = async (field, value, email, userId = null, name = null) => {
+const setUserWorkFlag = async (field, value, email, userId = null, name = null, rawValue = false) => {
   const identity = presenceIdentity(userId, email);
   if (!identity.emailNorm && !identity.id) return { success: false };
 
@@ -204,7 +210,7 @@ const setUserWorkFlag = async (field, value, email, userId = null, name = null) 
       sheet: "Usuarios",
       idField: identity.emailNorm ? "EmailUser" : "ID_User",
       data: {
-        [field]: value ? 'TRUE' : 'FALSE'
+        [field]: rawValue ? String(value ?? '') : (value ? 'TRUE' : 'FALSE')
       }
     };
     if (identity.emailNorm) payload.data['EmailUser'] = identity.emailNorm;
@@ -223,6 +229,15 @@ const setUserWorkFlag = async (field, value, email, userId = null, name = null) 
 // Disponible = switch PERSONAL del empleado.
 export const setUserAvailability = (email, isAvailable, userId = null, name = null) =>
   setUserWorkFlag('Disponible_Trabajo', isAvailable, email, userId, name);
+
+// Modo de empleado activo persistido en servidor por cuenta (R5):
+// '' = sin modulo, 'cocina' | 'mesero' | 'repartidor'.
+export const setUserStaffMode = (email, mode, userId = null, name = null) =>
+  setUserWorkFlag('Staff_Mode', mode || '', email, userId, name, true);
+
+// Modo cliente persistido en servidor por cuenta (R5).
+export const setUserClientMode = (email, isClient, userId = null, name = null) =>
+  setUserWorkFlag('Client_Mode', isClient, email, userId, name);
 
 export const saveUser = async (userData) => {
   try {

@@ -3,7 +3,7 @@ import { Modal, View, Text, Animated, AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { FontAwesome5 } from '@expo/vector-icons';
 import GlassPanel from '../components/GlassPanel';
-import { fetchUserRoleByEmail, fetchDeliveries, saveUser, setOffline, setUserOnlineStatus, setUserAvailability } from '../utils/api';
+import { fetchUserRoleByEmail, fetchDeliveries, saveUser, setOffline, setUserOnlineStatus, setUserAvailability, setUserClientMode } from '../utils/api';
 import { useAuth } from './AuthContext';
 import { CONFIG } from '../constants/Config';
 
@@ -24,6 +24,9 @@ export const UserProvider = ({ children }) => {
   // (latido automático) y de Activo (autorización del Owner).
   const [disponibleTrabajo, setDisponibleTrabajoState] = useState(false);
   const [fotoUrl, setFotoUrl] = useState('');
+  // Modo de empleado confirmado en servidor (R5). undefined = aun no
+  // confirmado por el servidor en esta sesion (manda lo local).
+  const [staffModeServer, setStaffModeServer] = useState(undefined);
   const profileLoadedRef = useRef(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isClientMode, setIsClientModeState] = useState(false);
@@ -67,6 +70,14 @@ export const UserProvider = ({ children }) => {
       } catch (e) {
         console.warn('Error saving client mode:', e);
       }
+      // R5: el modo tambien se persiste en servidor por cuenta, para
+      // que el mismo usuario lo recupere en cualquier aparato.
+      const modeEmail = email || user?.email;
+      if (modeEmail) {
+        setUserClientMode(modeEmail, value, userId, username)
+          .then((r) => { if (!r?.success) console.warn('[UserContext] modo cliente no confirmado en servidor:', r?.result || ''); })
+          .catch((e) => console.warn('[UserContext] modo cliente sin confirmar en servidor:', e?.message || e));
+      }
 
       if (spinLoop.current) spinLoop.current.stop();
       spinAnim.setValue(0);
@@ -98,6 +109,7 @@ export const UserProvider = ({ children }) => {
           if (p.phone) setPhone(p.phone);
           if (p.disponibleTrabajo !== undefined) setDisponibleTrabajoState(!!p.disponibleTrabajo);
           if (p.fotoUrl !== undefined) setFotoUrl(p.fotoUrl || '');
+          if (p.staffMode !== undefined) setStaffModeServer(p.staffMode);
           console.log('[UserContext] Perfil cargado de AsyncStorage:', p.role, p.userId);
         }
       } catch (e) {
@@ -111,9 +123,9 @@ export const UserProvider = ({ children }) => {
   // Persistir perfil cada vez que cambie
   useEffect(() => {
     if (!profileLoadedRef.current) return;
-    const profile = { username, email, role, userId, userTypeId, address, phone, disponibleTrabajo, fotoUrl };
+    const profile = { username, email, role, userId, userTypeId, address, phone, disponibleTrabajo, fotoUrl, staffMode: staffModeServer };
     AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(profile)).catch(() => {});
-  }, [username, email, role, userId, userTypeId, address, phone, disponibleTrabajo, fotoUrl]);
+  }, [username, email, role, userId, userTypeId, address, phone, disponibleTrabajo, fotoUrl, staffModeServer]);
 
   // Cargar isClientMode inicial y sincronizar con el rol
   useEffect(() => {
@@ -259,6 +271,13 @@ export const UserProvider = ({ children }) => {
         setUserId(finalId);
         setMetodosPago(profile.metodos_pago || '');
         setDisponibleTrabajoState(profile.disponibleTrabajo === true);
+        if (profile.staffMode !== undefined) setStaffModeServer(profile.staffMode);
+        // Modo cliente en servidor (R5): manda sobre lo guardado en
+        // este aparato cuando el servidor ya tiene un valor.
+        if (profile.clientMode !== undefined && profile.clientMode !== null) {
+          setIsClientModeState(profile.clientMode);
+          AsyncStorage.setItem('@dsicario_client_mode', JSON.stringify(profile.clientMode)).catch(() => {});
+        }
         setFotoUrl(profile.fotoUrl || user?.photoURL || '');
         // Primera entrada con Google: guardar su foto de la cuenta en la
         // fila del servidor (una vez) para que se vea en todas partes.
@@ -362,12 +381,13 @@ export const UserProvider = ({ children }) => {
     metodosPago,
     disponibleTrabajo, setDisponibleTrabajo,
     fotoUrl, setFotoUrl,
+    staffModeServer, setStaffModeServer,
     googlePhotoUrl: user?.photoURL || '',
     isClientMode: (role?.toLowerCase() === 'cliente' || !role) ? true : isClientMode,
     setIsClientMode,
     syncUserRole,
     isSyncing
-  }), [username, email, role, userId, user?.uid, isClientMode, isSyncing, metodosPago, disponibleTrabajo, fotoUrl, user?.photoURL]);
+  }), [username, email, role, userId, user?.uid, isClientMode, isSyncing, metodosPago, disponibleTrabajo, fotoUrl, staffModeServer, user?.photoURL]);
 
   const spin = spinAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
   const switchingToClient = pendingMode === true;

@@ -14,8 +14,9 @@ import {
   mapSuggestedProductData,
   fetchBusinessInfo, 
   saveWaiterCartItem, 
-  fetchAllUsers, 
-  fetchKitchenOrders, 
+  fetchAllUsers,
+  setUserStaffMode,
+  fetchKitchenOrders,
   fetchAlmacen,
   fetchDeliveries, 
   fetchTables,
@@ -293,7 +294,7 @@ export const ProductsProvider = ({ children }) => {
 // --- CART PROVIDER (INFO NEGOCIO) ---
 export const CartProvider = ({ children }) => {
   const { user } = useAuth();
-  const { role, username } = useUser();
+  const { role, username, email, userId, staffModeServer, setStaffModeServer } = useUser();
   const [allCarts, setAllCarts] = useState({ default: [] });
   const [isLoaded, setIsLoaded] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -328,6 +329,16 @@ export const CartProvider = ({ children }) => {
       await AsyncStorage.setItem('@dsicario_staff_mode', next || '');
     } catch (e) {
       console.warn('Error saving staff mode:', e);
+    }
+    // R5: el modo tambien se persiste en servidor por cuenta, para
+    // que el mismo usuario lo recupere en cualquier aparato.
+    if (email) {
+      setUserStaffMode(email, next || '', userId, username)
+        .then((r) => {
+          if (r?.success) setStaffModeServer?.(next || '');
+          else console.warn('[AppContext] modo staff no confirmado en servidor:', r?.result || '');
+        })
+        .catch((e) => console.warn('[AppContext] modo staff sin confirmar en servidor:', e?.message || e));
     }
   };
 
@@ -475,6 +486,22 @@ export const CartProvider = ({ children }) => {
     }
     prevUserRef.current = user;
   }, [user, isLoaded]);
+
+  // R5: el modo de empleado en servidor manda sobre el local al
+  // iniciar sesion (misma cuenta = mismo modo en todo aparato).
+  // Se aplica una sola vez por cuenta+valor; undefined = el servidor
+  // aun no tiene valor registrado y no se pisa lo local.
+  const lastServerModeKeyRef = useRef(null);
+  useEffect(() => {
+    if (!email || staffModeServer === undefined) return;
+    const key = `${email}|${staffModeServer || ''}`;
+    if (lastServerModeKeyRef.current === key) return;
+    lastServerModeKeyRef.current = key;
+    const target = staffModeServer || null;
+    setActiveStaffModeState(target);
+    if (target !== 'mesero') setWaiterActiveSession(null);
+    AsyncStorage.setItem('@dsicario_staff_mode', target || '').catch(() => {});
+  }, [email, staffModeServer]);
 
   const addToCart = (product) => {
     updateActiveCart((prevCart) => {
