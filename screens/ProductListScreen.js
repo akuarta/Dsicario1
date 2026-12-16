@@ -145,7 +145,9 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
   // cerrado aplica ONLY a la vista de cliente; el editor tampoco se
   // bloquea (sigue viendo el catalogo para trabajar).
   const isClientView = !isStaff || isClientMode;
-  const isClientBlocked = isBusinessClosedNow && !isPreorderTab && isClientView && !isEditorMode;
+  // El editor solo exime en modo personal: en modo cliente manda el
+  // bloqueo aunque un editor residual quedara encendido al arrancar.
+  const isClientBlocked = isBusinessClosedNow && !isPreorderTab && isClientView && (!isEditorMode || isClientMode);
   const isInicio = mode === 'inicio' || route.params?.mode === 'inicio';
   const isExplorar = mode === 'explorar' || route.params?.mode === 'explorar';
   const isWaiterWorkFlow = isWaiterMode && !!activeWaiterSession?.cliente;
