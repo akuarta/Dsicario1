@@ -1218,16 +1218,9 @@ function verificarTransferencia_(ss, body) {
     return { success: false, message: 'Ya resuelta (' + estadoActual + '); no se puede reverificar' };
   }
 
-  // 1) Marcar la fila de la transferencia (lo que el propietario decidio).
-  var row = sheet.getRange(foundRow, 1, 1, headers.length).getValues()[0];
-  if (cPagado !== -1) row[cPagado] = approved ? 'SI' : 'NO';
-  if (cContinuar !== -1) row[cContinuar] = approved ? 'SI' : 'NO';
-  if (estadoIdx !== -1) row[estadoIdx] = approved ? 'aprobada' : 'rechazada';
-  sheet.getRange(foundRow, 1, 1, headers.length).setValues([row]);
-
-  // 2) Fuente de items: la propuesta ORD-... en pedidos (GAS), si existe;
-  //    si no, el detalle guardado en la propia transferencia no aplica y
-  //    se rechaza sin formalizar.
+  // 1) Fuente de items PRIMERO: la propuesta ORD-... en pedidos (GAS).
+  //    Validar antes de marcar nada: si no hay propuesta, la fila de la
+  //    transferencia NO se toca (queda pendiente tal cual estaba).
   var pedidosRows = resolveSheetData('Pedidos');
   var prop = null;
   for (var j = 0; j < pedidosRows.length; j++) {
@@ -1237,6 +1230,27 @@ function verificarTransferencia_(ss, body) {
   if (!prop) {
     return { success: false, message: 'Propuesta no encontrada; no se formaliza sin items' };
   }
+
+  // 2) Ya formalizada (reintento o fila marcada tarde): no duplicar.
+  var propId = String(prop.ID_Pedido || prop.id_pedido || '').trim();
+  if (/^PED/i.test(propId)) {
+    if (!approved) {
+      return { success: false, message: 'Este pedido ya esta formalizado como ' + propId + '; no se puede rechazar' };
+    }
+    var rowF = sheet.getRange(foundRow, 1, 1, headers.length).getValues()[0];
+    if (cPagado !== -1) rowF[cPagado] = 'SI';
+    if (cContinuar !== -1) rowF[cContinuar] = 'SI';
+    if (estadoIdx !== -1) rowF[estadoIdx] = 'aprobada';
+    sheet.getRange(foundRow, 1, 1, headers.length).setValues([rowF]);
+    return { success: true, approved: true, formalId: propId, message: 'Ya estaba formalizado como ' + propId };
+  }
+
+  // 3) Con propuesta valida: recien ahora marcar la fila (lo decidido).
+  var row = sheet.getRange(foundRow, 1, 1, headers.length).getValues()[0];
+  if (cPagado !== -1) row[cPagado] = approved ? 'SI' : 'NO';
+  if (cContinuar !== -1) row[cContinuar] = approved ? 'SI' : 'NO';
+  if (estadoIdx !== -1) row[estadoIdx] = approved ? 'aprobada' : 'rechazada';
+  sheet.getRange(foundRow, 1, 1, headers.length).setValues([row]);
 
   if (!approved) {
     // Rechazada: el pedido NUNCA se crea; el trato queda cancelado.

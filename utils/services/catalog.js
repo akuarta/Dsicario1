@@ -2,7 +2,7 @@ import { CONFIG } from '../../constants/Config';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ref, uploadString, getDownloadURL } from 'firebase/storage';
 import { doc, setDoc, collection, getDocs, writeBatch } from 'firebase/firestore';
-import { storage, db } from '../../config/firebaseConfig';
+import { storage, db, auth } from '../../config/firebaseConfig';
 import { apiCache, fetchWithTimeout, gasPost, fetchWholeData, fetchSheetRows, resolveSheetData, getRobustProp, getProxyImage, productsEqual, getNextId } from '../apiCore';
 
 /**
@@ -494,13 +494,30 @@ export const saveTransferRecord = async (transferData) => {
  * notifica al cliente. Sin esa llamada el pedido jamas se confirma.
  */
 export const verifyTransfer = async (orderId, approved = true, verifierEmail = '') => {
-  const res = await gasPost({
-    action: 'VERIFY_TRANSFER',
-    orderId,
-    approved: !!approved,
-    verifierEmail: verifierEmail || '',
-  });
-  return res;
+  // El servidor manda (R2): la decision y la escritura ocurren en la
+  // Edge Function verify-transfer (valida rol Owner/Admin, formaliza
+  // en ambas fuentes y marca la transferencia). La app solo muestra
+  // el resultado que el servidor confirma; sin token no se verifica.
+  try {
+    const firebaseToken = await auth.currentUser?.getIdToken().catch(() => null);
+    if (!firebaseToken) return { success: false, message: 'Sin sesión activa para verificar' };
+    const res = await fetchWithTimeout(`${CONFIG.SUPABASE_URL}/functions/v1/verify-transfer`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: CONFIG.SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${CONFIG.SUPABASE_ANON_KEY}`,
+      },
+      body: JSON.stringify({ firebase_token: firebaseToken, orderId, approved: !!approved }),
+    }, 60000);
+    const j = await res.json().catch(() => null);
+    if (!res.ok || !j?.success) {
+      return { success: false, message: j?.error || `El servidor respondio HTTP ${res.status}` };
+    }
+    return j;
+  } catch (e) {
+    return { success: false, message: e?.message || 'Error de red al verificar' };
+  }
 };
 
 /**

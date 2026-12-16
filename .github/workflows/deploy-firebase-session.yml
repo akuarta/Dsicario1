@@ -16,5 +16,6 @@ jobs:
           supabase functions deploy firebase-session --project-ref jiwvsomdgdkmaaeivsjy --yes
           supabase functions deploy order-alerts --project-ref jiwvsomdgdkmaaeivsjy --yes
           supabase functions deploy stock-alerts --project-ref jiwvsomdgdkmaaeivsjy --yes
+          supabase functions deploy verify-transfer --project-ref jiwvsomdgdkmaaeivsjy --yes
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
