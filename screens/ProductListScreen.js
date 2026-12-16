@@ -128,9 +128,9 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
     role?.toLowerCase().includes('mesero');
   // Condicion del propietario (datos del servidor): manual y horario
   // mandan igual — ABIERTO explora todo como siempre; CERRADO (manual
-  // o fuera de horario) bloquea la compra inmediata: todo el catalogo
-  // se ve como pre-orden con banner. La pestaña Pre-orden, en cambio,
-  // siempre filtra solo los marcados pre_orden.
+  // o fuera de horario) bloquea Inicio/Explorar y deja TODO el
+  // catalogo como pre-orden (pestaña Pre-orden, con banner). La
+  // pestaña Pre-orden sola filtra solo los marcados pre_orden.
   const businessState = evalBusinessState(businessInfo);
   const isBusinessOpenNow = businessState === 'abierto';
   const isBusinessClosedNow = businessState !== 'abierto';
@@ -138,6 +138,7 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
   // Pre-orden por PESTAÑA o por estado cerrado: al agregar todo se
   // marca [PRE] y el checkout va como pre-orden.
   const isPreOrderMode = isPreorderTab || isBusinessClosedNow;
+  const isClientBlocked = isBusinessClosedNow && !isPreorderTab && !isStaff;
   const isInicio = mode === 'inicio' || route.params?.mode === 'inicio';
   const isExplorar = mode === 'explorar' || route.params?.mode === 'explorar';
   const isWaiterWorkFlow = isWaiterMode && !!activeWaiterSession?.cliente;
@@ -257,13 +258,12 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
     }
   }, [route.params?.filter]);
 
-  // Filtro inicial por estado (servidor): la pestaña Pre-orden entra
-  // ya filtrada a solo pre_orden; CERRADO (manual o horario) muestra
-  // TODO el catalogo como pre-orden; al ABRIR se suelta el filtro
-  // forzado que hubiera quedado de un cierre anterior.
+  // Filtro inicial por estado (servidor): CERRADO entra con todo el
+  // catalogo (all) como pre-orden; la pestaña Pre-orden abierta filtra
+  // solo pre_orden; al ABRIR se suelta cualquier filtro forzado previo.
   useEffect(() => {
-    if (isPreorderTab) setSelectedFilter('preorder_only');
-    else if (isBusinessClosedNow) setSelectedFilter('all');
+    if (isBusinessClosedNow) setSelectedFilter('all');
+    else if (isPreorderTab) setSelectedFilter('preorder_only');
     else setSelectedFilter((prev) => (prev === 'preorder_only' ? 'all' : prev));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPreOrderMode, isBusinessClosedNow, isPreorderTab]);
@@ -1367,6 +1367,17 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
 
       <View style={{ flex: 1, flexDirection: width > 800 ? 'row' : 'column' }}>
         <View style={{ flex: 1 }}>
+          {isClientBlocked ? (
+            <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+              <FontAwesome5 name="moon" size={40} color={colors.primary} />
+              <Text style={{ color: colors.text.primary, fontWeight: '800', fontSize: 18, marginTop: 14, textAlign: 'center' }}>
+                {businessInfo?.texts?.closedBlockedTitle || ''}
+              </Text>
+              <Text style={{ color: colors.text.secondary, fontSize: 14, marginTop: 8, textAlign: 'center' }}>
+                {businessInfo?.texts?.closedBlockedBody || ''}
+              </Text>
+            </View>
+          ) : (
           <OptimizedFlatList 
             data={processedProducts}
             renderItem={({ item }) => (
@@ -1384,6 +1395,7 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
               <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
             }
           />
+          )}
         </View>
 
         {/* Lado derecho/inferior: Split Screen para el Mesero */}
