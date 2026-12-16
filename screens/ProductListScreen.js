@@ -126,17 +126,18 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
     role?.toLowerCase().includes('delivery') ||
     role?.toLowerCase().includes('repartidor') ||
     role?.toLowerCase().includes('mesero');
-  // Condicion del propietario (datos del servidor): ABIERTO explora
-  // todo como siempre; PREORDEN (fuera de horario) solo productos
-  // pre_orden; CERRADO (manual) bloquea lo inmediato y deja TODO el
-  // catalogo como pre-orden con banner.
+  // Condicion del propietario (datos del servidor): manual y horario
+  // mandan igual — ABIERTO explora todo como siempre; CERRADO (manual
+  // o fuera de horario) bloquea la compra inmediata: todo el catalogo
+  // se ve como pre-orden con banner. La pestaña Pre-orden, en cambio,
+  // siempre filtra solo los marcados pre_orden.
   const businessState = evalBusinessState(businessInfo);
   const isBusinessOpenNow = businessState === 'abierto';
-  const isBusinessClosedNow = businessState === 'preorden';
-  const isManualClosed = businessState === 'cerrado';
-  // Pre-orden por PESTAÑA o por estado (preorden/cerrado): al agregar
-  // todo se marca [PRE] y el checkout va como pre-orden.
-  const isPreOrderMode = mode === 'preorder' || route.params?.mode === 'preorder' || isBusinessClosedNow || isManualClosed;
+  const isBusinessClosedNow = businessState !== 'abierto';
+  const isPreorderTab = mode === 'preorder' || route.params?.mode === 'preorder';
+  // Pre-orden por PESTAÑA o por estado cerrado: al agregar todo se
+  // marca [PRE] y el checkout va como pre-orden.
+  const isPreOrderMode = isPreorderTab || isBusinessClosedNow;
   const isInicio = mode === 'inicio' || route.params?.mode === 'inicio';
   const isExplorar = mode === 'explorar' || route.params?.mode === 'explorar';
   const isWaiterWorkFlow = isWaiterMode && !!activeWaiterSession?.cliente;
@@ -256,15 +257,16 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
     }
   }, [route.params?.filter]);
 
-  // Filtro inicial por estado (servidor): PREORDEN entra ya filtrada a
-  // solo pre_orden; CERRADO muestra TODO el catalogo como pre-orden;
-  // al ABRIR (manual o por horario) se suelta el filtro forzado.
+  // Filtro inicial por estado (servidor): la pestaña Pre-orden entra
+  // ya filtrada a solo pre_orden; CERRADO (manual o horario) muestra
+  // TODO el catalogo como pre-orden; al ABRIR se suelta el filtro
+  // forzado que hubiera quedado de un cierre anterior.
   useEffect(() => {
-    if (isManualClosed) setSelectedFilter('all');
-    else if (isBusinessClosedNow || isPreOrderMode) setSelectedFilter('preorder_only');
+    if (isPreorderTab) setSelectedFilter('preorder_only');
+    else if (isBusinessClosedNow) setSelectedFilter('all');
     else setSelectedFilter((prev) => (prev === 'preorder_only' ? 'all' : prev));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPreOrderMode, isBusinessClosedNow, isManualClosed]);
+  }, [isPreOrderMode, isBusinessClosedNow, isPreorderTab]);
 
   // Anclas reales del tour en Inicio: logo, buscador, filtro y primer
   // producto. El overlay mide estos refs en vivo, no coordenadas fijas.
@@ -1000,7 +1002,7 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
           </TouchableOpacity>
         )}
 
-        {(isBusinessClosedNow || isManualClosed) && (
+        {isBusinessClosedNow && (
           <View style={{ backgroundColor: darkMode ? colors.primary + '30' : '#2D0050', paddingVertical: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
             <FontAwesome5 name="moon" size={14} color={darkMode ? colors.primary : '#B19CD9'} />
             <Text style={{ color: darkMode ? colors.text.primary : '#E6E6FA', fontWeight: 'bold', fontSize: 13 }}>{businessInfo?.texts?.closedBanner || ''}</Text>
@@ -1161,7 +1163,7 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
           filterRef={tourFilterRef}
           filterActive={showFilters}
         />
-        {(isBusinessClosedNow || isManualClosed) && (
+        {isBusinessClosedNow && (
           <View style={{ backgroundColor: darkMode ? colors.primary + '30' : '#2D0050', paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
             <FontAwesome5 name="moon" size={12} color={darkMode ? colors.primary : '#B19CD9'} />
             <Text style={{ color: darkMode ? colors.text.primary : '#E6E6FA', fontWeight: 'bold', fontSize: 12 }}>{businessInfo?.texts?.closedBannerShort || ''}</Text>

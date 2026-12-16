@@ -796,12 +796,14 @@ export const evalBusinessOpen = (businessInfo, now = new Date()) => {
   return false;
 };
 
-// Estado efectivo del negocio segun datos del servidor (R9):
-//  - 'cerrado'  : interruptor manual apagado (closed=true) — Inicio y
-//                 Explorar bloqueados a pre-orden de TODO el catalogo.
+// Estado efectivo del negocio segun datos del servidor (R9). Manual y
+// horario mandan igual en ambos estados: solo cambia quien decide
+// (el interruptor manual o el reloj), nunca el comportamiento:
 //  - 'abierto'  : apertura manual o dentro del horario — todo normal.
-//  - 'preorden' : fuera de horario sin override manual — solo
-//                 productos marcados pre_orden.
+//  - 'cerrado'  : interruptor manual apagado — pre-orden de TODO el
+//                 catalogo con banner (sin compra inmediata).
+//  - 'preorden' : fuera de horario sin override manual — mismo
+//                 comportamiento de cliente que 'cerrado'.
 export const evalBusinessState = (businessInfo, now = new Date()) => {
   const info = businessInfo || {};
   if (info.closed === true) return 'cerrado';
