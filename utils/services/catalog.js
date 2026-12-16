@@ -424,6 +424,24 @@ export const uploadVoucherImage = async (base64Data, orderId) => {
   }
 };
 
+export const uploadProfileImage = async (base64Data, email) => {
+  // Foto de perfil como DATO del servidor: la URL queda en la fila del
+  // usuario (Foto_URL) y la app solo la muestra. Cambiarla nunca
+  // requiere recompilar (R9).
+  try {
+    const cleanBase64 = String(base64Data || '').replace(/^data:image\/\w+;base64,/, '');
+    if (!cleanBase64) return null;
+    const safe = String(email || 'user').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const fileName = `profile-photos/${safe}_${Date.now()}.jpg`;
+    const storageRef = ref(storage, fileName);
+    await uploadString(storageRef, cleanBase64, 'base64');
+    return await getDownloadURL(storageRef);
+  } catch (error) {
+    console.error('Error uploading profile image:', error);
+    return null;
+  }
+};
+
 export const uploadProductImage = async (base64Data, productId) => {
   console.log(`[UPLOAD DEBUG] Iniciando uploadProductImage para producto: ${productId}. Longitud: ${base64Data?.length || 0}`);
   

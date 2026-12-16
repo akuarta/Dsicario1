@@ -23,6 +23,7 @@ export const UserProvider = ({ children }) => {
   // Disponible = switch PERSONAL del empleado. Distinto de En línea
   // (latido automático) y de Activo (autorización del Owner).
   const [disponibleTrabajo, setDisponibleTrabajoState] = useState(false);
+  const [fotoUrl, setFotoUrl] = useState('');
   const profileLoadedRef = useRef(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isClientMode, setIsClientModeState] = useState(false);
@@ -96,6 +97,7 @@ export const UserProvider = ({ children }) => {
           if (p.address) setAddress(p.address);
           if (p.phone) setPhone(p.phone);
           if (p.disponibleTrabajo !== undefined) setDisponibleTrabajoState(!!p.disponibleTrabajo);
+          if (p.fotoUrl !== undefined) setFotoUrl(p.fotoUrl || '');
           console.log('[UserContext] Perfil cargado de AsyncStorage:', p.role, p.userId);
         }
       } catch (e) {
@@ -109,9 +111,9 @@ export const UserProvider = ({ children }) => {
   // Persistir perfil cada vez que cambie
   useEffect(() => {
     if (!profileLoadedRef.current) return;
-    const profile = { username, email, role, userId, userTypeId, address, phone, disponibleTrabajo };
+    const profile = { username, email, role, userId, userTypeId, address, phone, disponibleTrabajo, fotoUrl };
     AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(profile)).catch(() => {});
-  }, [username, email, role, userId, userTypeId, address, phone, disponibleTrabajo]);
+  }, [username, email, role, userId, userTypeId, address, phone, disponibleTrabajo, fotoUrl]);
 
   // Cargar isClientMode inicial y sincronizar con el rol
   useEffect(() => {
@@ -257,6 +259,7 @@ export const UserProvider = ({ children }) => {
         setUserId(finalId);
         setMetodosPago(profile.metodos_pago || '');
         setDisponibleTrabajoState(profile.disponibleTrabajo === true);
+        setFotoUrl(profile.fotoUrl || user?.photoURL || '');
         
         if (!profile.userTypeId) {
           let prefix = 'CLN';
@@ -348,11 +351,13 @@ export const UserProvider = ({ children }) => {
     phone, setPhone,
     metodosPago,
     disponibleTrabajo, setDisponibleTrabajo,
+    fotoUrl, setFotoUrl,
+    googlePhotoUrl: user?.photoURL || '',
     isClientMode: (role?.toLowerCase() === 'cliente' || !role) ? true : isClientMode,
     setIsClientMode,
     syncUserRole,
     isSyncing
-  }), [username, email, role, userId, user?.uid, isClientMode, isSyncing, metodosPago, disponibleTrabajo]);
+  }), [username, email, role, userId, user?.uid, isClientMode, isSyncing, metodosPago, disponibleTrabajo, fotoUrl, user?.photoURL]);
 
   const spin = spinAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
   const switchingToClient = pendingMode === true;

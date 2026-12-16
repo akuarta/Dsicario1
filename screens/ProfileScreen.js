@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { 
   View, 
   Text, 
@@ -9,7 +9,8 @@ import {
   Switch,
   Image,
   Platform,
-  StatusBar
+  StatusBar,
+  ActivityIndicator
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useUser } from '../contexts/UserContext';
@@ -20,6 +21,8 @@ import { useGlobalStyles } from '../styles/globalStyles';
 import { getThemeColors, spacing, typography, borders } from '../theme/theme';
 import { useThemeMode } from '../contexts/ThemeContext';
 import { showAlert } from '../utils/showAlert';
+import * as ImagePicker from 'expo-image-picker';
+import { uploadProfileImage, saveUser } from '../utils/api';
 
 const ProfileScreen = ({ navigation }) => {
   const { darkMode } = useThemeMode();
@@ -27,8 +30,9 @@ const ProfileScreen = ({ navigation }) => {
   const globalStyles = useGlobalStyles(colors);
   
   const { clearCart, getTotalItems } = useCart();
-  const { username, email, role, userTypeId, isClientMode, setIsClientMode } = useUser();
+  const { username, email, role, userTypeId, isClientMode, setIsClientMode, fotoUrl, setFotoUrl, googlePhotoUrl } = useUser();
   const totalItems = getTotalItems();
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
   const isOwner = email?.toLowerCase()?.trim() === 'hairoman28@gmail.com';
   const isStaff = !!(role && (
@@ -39,6 +43,43 @@ const ProfileScreen = ({ navigation }) => {
     role.toLowerCase().includes('mesero') ||
     role.toLowerCase().includes('cosina')
   )) || isOwner;
+
+  const handlePickPhoto = async () => {
+    if (uploadingPhoto) return;
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (perm.status !== 'granted') {
+        showAlert('Permiso requerido', 'Permite el acceso a tus fotos para cambiar tu foto de perfil.');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.6,
+        base64: true,
+      });
+      if (result.canceled || !result.assets?.[0]?.base64) return;
+      setUploadingPhoto(true);
+      const url = await uploadProfileImage(result.assets[0].base64, email);
+      if (!url) {
+        showAlert('Error', 'No se pudo subir la foto. Inténtalo de nuevo.');
+        return;
+      }
+      const res = await saveUser({ email, username, role, Foto_URL: url });
+      if (!res?.success) {
+        showAlert('Error', 'La foto se subió pero no se pudo guardar en tu perfil.');
+        return;
+      }
+      setFotoUrl(url);
+      showAlert('Listo', 'Tu foto de perfil se actualizó.');
+    } catch (e) {
+      console.warn('[PERFIL] foto:', e?.message || e);
+      showAlert('Error', 'No se pudo cambiar la foto.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
 
   const handleClearCart = () => {
     if (totalItems === 0) {
@@ -333,11 +374,28 @@ const ProfileScreen = ({ navigation }) => {
           </TouchableOpacity>
           <View style={styles.profileInfo}>
             <View style={styles.avatarContainer}>
-              <Image 
-                source={require('../assets/logo.png')} 
-                style={{ width: 56, height: 56, borderRadius: 28 }} 
-                resizeMode="contain" 
-              />
+              <TouchableOpacity
+                onPress={handlePickPhoto}
+                disabled={uploadingPhoto}
+                accessibilityRole="button"
+                accessibilityLabel="Cambiar foto de perfil"
+                style={{ position: 'relative' }}
+              >
+                <Image
+                  source={fotoUrl ? { uri: fotoUrl } : (googlePhotoUrl ? { uri: googlePhotoUrl } : require('../assets/logo.png'))}
+                  style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: colors.surface }}
+                  resizeMode="cover"
+                />
+                {uploadingPhoto ? (
+                  <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 28, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center' }}>
+                    <ActivityIndicator color="#FFF" />
+                  </View>
+                ) : (
+                  <View style={{ position: 'absolute', right: -2, bottom: -2, backgroundColor: colors.primary, borderRadius: 10, padding: 4 }}>
+                    <FontAwesome5 name="camera" size={10} color="#FFF" />
+                  </View>
+                )}
+              </TouchableOpacity>
             </View>
             <View style={styles.userInfo}>
               <Text style={styles.userName}>{username || 'Usuario'}</Text>

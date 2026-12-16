@@ -114,6 +114,7 @@ export const fetchUserRoleByEmail = async (email) => {
       online: getRobustProp(user, 'Online?') === 'TRUE' || getRobustProp(user, 'Online?') === true,
       disponibleTrabajo,
       ultimaConexion: getRobustProp(user, 'Ultima_Conexion') || getRobustProp(user, 'ultima_conexion') || '',
+      fotoUrl: getRobustProp(user, 'Foto_URL') || getRobustProp(user, 'foto_url') || '',
       metodos_pago: getRobustProp(user, 'Metodos_Pago') || '',
       roleCounts: roleCounts // Pasamos los conteos al contexto
     };
@@ -276,6 +277,8 @@ export const saveUser = async (userData) => {
     // que no la incluyen no borran el switch ni el porcentaje.
     if (userData['Comision_Activa'] !== undefined) payloadData['Comision_Activa'] = userData['Comision_Activa'];
     if (userData['Comision_Porcentaje'] !== undefined) payloadData['Comision_Porcentaje'] = userData['Comision_Porcentaje'];
+    if (userData['Foto_URL'] !== undefined) payloadData['Foto_URL'] = userData['Foto_URL'];
+    else if (userData['foto_url'] !== undefined) payloadData['Foto_URL'] = userData['foto_url'];
 
     const payload = {
       action: "UPSERT",

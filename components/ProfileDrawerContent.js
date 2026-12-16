@@ -19,7 +19,7 @@ const ProfileDrawerContent = (props) => {
   const { darkMode } = useThemeMode();
   const { colors } = useTheme();
   const { signOut, user: authUser } = useAuth();
-  const { username, email, role, isClientMode, setIsClientMode, userId, userTypeId, firebaseUid, disponibleTrabajo, setDisponibleTrabajo } = useUser();
+  const { username, email, role, isClientMode, setIsClientMode, userId, userTypeId, firebaseUid, disponibleTrabajo, setDisponibleTrabajo, fotoUrl, googlePhotoUrl } = useUser();
   const { clearCart, getTotalItems, activeStaffMode, setActiveStaffMode, businessInfo, updateBusinessInfo } = useCart();
   const totalItems = getTotalItems();
   const insets = useSafeAreaInsets();
@@ -352,8 +352,9 @@ const ProfileDrawerContent = (props) => {
         >
           <View style={styles.avatarRing}>
             <Image
-              // icon.png será el nuevo logo del chef tras la conversión JPEG→PNG
-              source={require('../assets/icon.png')}
+              // Foto personal del servidor; si no hay, la de la cuenta de
+              // Google; si tampoco, el logo de la casa.
+              source={fotoUrl ? { uri: fotoUrl } : (googlePhotoUrl ? { uri: googlePhotoUrl } : require('../assets/icon.png'))}
               style={styles.avatarImg}
               resizeMode="cover"
             />
