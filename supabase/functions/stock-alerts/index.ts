@@ -30,7 +30,7 @@ Deno.serve(async (req) => {
     }
 
     const usuariosRes = await fetch(
-      `${SUPABASE_URL}/rest/v1/usuarios?select=pushtoken,usertype&or=(usertype.ilike.%admin%,usertype.ilike.%owner%,usertype.ilike.%administrador%)&pushtoken=not.is.null`,
+      `${SUPABASE_URL}/rest/v1/usuarios?select=pushtoken,usertype&or=(usertype.ilike.*admin*,usertype.ilike.*owner*,usertype.ilike.*administrador*)&pushtoken=not.is.null`,
       { headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` } }
     );
     const usuarios = await usuariosRes.json().catch(() => []);

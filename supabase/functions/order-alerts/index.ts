@@ -81,7 +81,7 @@ Deno.serve(async (req) => {
     }
 
     const staffRes = await fetch(
-      `${SUPABASE_URL}/rest/v1/usuarios?select=pushtoken,usertype&or=(usertype.ilike.%admin%,usertype.ilike.%owner%,usertype.ilike.%administrador%,usertype.ilike.%empleado%,usertype.ilike.%staff%,usertype.ilike.%mesero%,usertype.ilike.%cocina%)&pushtoken=not.is.null`,
+      `${SUPABASE_URL}/rest/v1/usuarios?select=pushtoken,usertype&or=(usertype.ilike.*admin*,usertype.ilike.*owner*,usertype.ilike.*administrador*,usertype.ilike.*empleado*,usertype.ilike.*staff*,usertype.ilike.*mesero*,usertype.ilike.*cocina*)&pushtoken=not.is.null`,
       { headers }
     );
     const staff = await staffRes.json().catch(() => []);
