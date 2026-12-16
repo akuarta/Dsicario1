@@ -72,7 +72,7 @@ const ConfigPaymentMethodsScreen = () => {
         );
       } catch (e) {
         console.warn('[R2] verificacion fallo:', e?.message || e);
-        showAlert('Error al verificar', 'El servidor no confirmo el cambio. Tu pantalla no cambio: intentalo de nuevo.');
+        showAlert('Error al verificar', `${e?.message || 'El servidor no confirmo el cambio.'}\nTu pantalla no cambió.`);
       } finally {
         setVerifyingId(null);
       }
@@ -230,24 +230,38 @@ const ConfigPaymentMethodsScreen = () => {
                 Comprobante: {String(t.voucher).slice(0, 60)}
               </Text>
             )}
+            {!!t.yaFormalizado && (
+              <Text style={{ color: colors.text.secondary, fontSize: 12, marginTop: 4 }}>
+                Ya formalizado como {t.yaFormalizado} en el servidor.
+              </Text>
+            )}
+            {!!t.sinPropuesta && (
+              <Text style={{ color: colors.text.secondary, fontSize: 12, marginTop: 4 }}>
+                Sin propuesta con items en el servidor: no se puede verificar.
+              </Text>
+            )}
             <ButtonRow style={{ marginTop: 10 }}>
-              <AppButton
-                size="sm"
-                variant="success"
-                icon="check-circle"
-                title="Verificar"
-                loading={verifyingId === t.orderId}
-                disabled={!!verifyingId}
-                onPress={() => handleVerifyTransfer(t, true)}
-              />
-              <AppButton
-                size="sm"
-                variant="danger"
-                icon="times-circle"
-                title="Rechazar"
-                disabled={!!verifyingId}
-                onPress={() => handleVerifyTransfer(t, false)}
-              />
+              {!t.sinPropuesta && (
+                <AppButton
+                  size="sm"
+                  variant="success"
+                  icon="check-circle"
+                  title="Verificar"
+                  loading={verifyingId === t.orderId}
+                  disabled={!!verifyingId}
+                  onPress={() => handleVerifyTransfer(t, true)}
+                />
+              )}
+              {!t.yaFormalizado && (
+                <AppButton
+                  size="sm"
+                  variant="danger"
+                  icon="times-circle"
+                  title="Rechazar"
+                  disabled={!!verifyingId}
+                  onPress={() => handleVerifyTransfer(t, false)}
+                />
+              )}
             </ButtonRow>
           </GlassPanel>
         ))}

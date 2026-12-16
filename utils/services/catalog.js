@@ -529,6 +529,22 @@ export const fetchPendingTransfers = async () => {
   try {
     const { fetchSheetRows } = await import('../apiCore');
     const rows = await fetchSheetRows('Transferencias');
+    // Estado real en el servidor: ¿ya hay formal para esta transferencia
+    // y ¿existe la propuesta con items? La pantalla solo muestra los
+    // botones que el servidor aceptaria (la app es monitor, no decide).
+    let pedidosRows = [];
+    try { pedidosRows = await fetchSheetRows('pedidos'); } catch (e) {}
+    const formalByOrder = new Map();
+    const propIds = new Set();
+    for (const p of (pedidosRows || [])) {
+      const pid = String(getRobustProp(p, 'ID_Pedido') || '').split('.')[0].trim();
+      const pord = String(getRobustProp(p, 'ID_Orden') || '').split('.')[0].trim();
+      if (pid) propIds.add(pid);
+      if (/^PED/i.test(pid)) {
+        formalByOrder.set(pid, pid);
+        if (pord) formalByOrder.set(pord, pid);
+      }
+    }
     return (rows || []).filter(r => {
       const ev = String(r.Estado_Verif || r.estado_verif || '').toLowerCase().trim();
       const pagado = String(r['Pagado?'] || r.pagado || '').toUpperCase().trim();
@@ -539,17 +555,23 @@ export const fetchPendingTransfers = async () => {
         ['aprobado', 'rechazado', 'completado', 'verificado'].includes(ev);
       if (terminal) return false;
       return ev === 'esperando' || !ev;
-    }).map(r => ({
-      idTransferencia: String(r.Id_tranf || r.id_tranf || ''),
-      orderId: String(r.ID_Pedido || r.id_pedido || r.ID_Pedido || ''),
-      banco: String(r.Banco || r.banco || ''),
-      cuenta: String(r.No_Cuenta || r.no_cuenta || ''),
-      titular: String(r.Titular || r.titular || ''),
-      total: parseFloat(r.Total || r.total) || 0,
-      voucher: String(r.Imag_voucher || r.imag_voucher || ''),
-      fecha: String(r.fecha || r.Fecha || ''),
-      emailCliente: String(r.Email_Cliente || r.email_cliente || r.Email || r.email || ''),
-    }));
+    }).map(r => {
+      const orderId = String(r.ID_Pedido || r.id_pedido || '').split('.')[0].trim();
+      const yaFormalizado = formalByOrder.get(orderId) || null;
+      return {
+        idTransferencia: String(r.Id_tranf || r.id_tranf || ''),
+        orderId,
+        banco: String(r.Banco || r.banco || ''),
+        cuenta: String(r.No_Cuenta || r.no_cuenta || ''),
+        titular: String(r.Titular || r.titular || ''),
+        total: parseFloat(r.Total || r.total) || 0,
+        voucher: String(r.Imag_voucher || r.imag_voucher || ''),
+        fecha: String(r.fecha || r.Fecha || ''),
+        emailCliente: String(r.Email_Cliente || r.email_cliente || r.Email || r.email || ''),
+        yaFormalizado,
+        sinPropuesta: !yaFormalizado && !propIds.has(orderId),
+      };
+    });
   } catch (e) {
     console.warn('[API] fetchPendingTransfers fallo:', e?.message || e);
     return [];
