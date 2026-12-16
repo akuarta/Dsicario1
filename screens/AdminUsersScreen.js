@@ -87,7 +87,7 @@ const AdminUsersScreen = ({ navigation }) => {
     const staffEditing = isStaffRole(editingUser);
     const pctNum = comisionPct === '' ? 0 : parseFloat(String(comisionPct).replace(',', '.'));
     if (staffEditing && comisionActiva && (!Number.isFinite(pctNum) || pctNum <= 0 || pctNum > 100)) {
-      showAlert('Error', txt.commissionInvalid || 'El porcentaje de comisión debe estar entre 1 y 100.');
+      showAlert('Error', txt.commissionInvalid || '');
       return;
     }
 
@@ -246,7 +246,7 @@ const AdminUsersScreen = ({ navigation }) => {
           <Text style={styles.userEmail}>{item.EmailUser || 'Sin Email'}</Text>
           {toBool(item['Comision_Activa'] ?? item.comision_activa) ? (
             <Text style={{ fontSize: 11, color: colors.primary, marginTop: 2, fontWeight: 'bold' }}>
-              {`${txt.commissionLabel || 'Comisión'}: ${item['Comision_Porcentaje'] ?? item.comision_porcentaje ?? 0}%`}
+              {`${txt.commissionLabel || ''}: ${item['Comision_Porcentaje'] ?? item.comision_porcentaje ?? 0}%`}
             </Text>
           ) : null}
         </View>
@@ -333,9 +333,9 @@ const AdminUsersScreen = ({ navigation }) => {
               <>
                 <View style={styles.commissionRow}>
                   <View style={styles.commissionTextWrap}>
-                    <Text style={styles.inputLabel}>{txt.commissionLabel || 'INCENTIVO / COMISIÓN'}</Text>
+                    <Text style={styles.inputLabel}>{txt.commissionLabel || ''}</Text>
                     <Text style={styles.commissionHint}>
-                      {txt.commissionHint || 'Actívalo y define el % que gana por su trabajo.'}
+                      {txt.commissionHint || ''}
                     </Text>
                   </View>
                   <Switch
@@ -346,7 +346,7 @@ const AdminUsersScreen = ({ navigation }) => {
                   />
                 </View>
 
-                <Text style={styles.inputLabel}>{txt.commissionPercent || 'PORCENTAJE (%)'}</Text>
+                <Text style={styles.inputLabel}>{txt.commissionPercent || ''}</Text>
                 <TextInput
                   style={[styles.inputField, !comisionActiva && { opacity: 0.5 }]}
                   value={comisionPct}

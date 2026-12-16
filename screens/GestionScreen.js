@@ -118,7 +118,7 @@ const GestionScreen = () => {
             />
             <SettingItem
               icon="store"
-              title={evalBusinessOpen(businessInfo) ? (businessInfo?.texts?.estadoAbierto || 'Estado: ABIERTO') : (businessInfo?.texts?.estadoCerrado || 'Estado: CERRADO')}
+              title={evalBusinessOpen(businessInfo) ? (businessInfo?.texts?.estadoAbierto || '') : (businessInfo?.texts?.estadoCerrado || '')}
               isSwitch
               value={evalBusinessOpen(businessInfo)}
               onPress={async (newValue) => {

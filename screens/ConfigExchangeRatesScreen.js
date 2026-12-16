@@ -16,6 +16,7 @@ import { useThemeMode } from '../contexts/ThemeContext';
 import { useCart } from '../contexts/AppContext';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
 import { showAlert } from '../utils/showAlert';
+import { saveBusinessInfo } from '../utils/api';
 import { useUser } from '../contexts/UserContext';
 import AccessDeniedScreen from '../components/AccessDeniedScreen';
 
@@ -23,7 +24,7 @@ const ConfigExchangeRatesScreen = () => {
   const { darkMode } = useThemeMode();
   const colors = getThemeColors(darkMode);
   const navigation = useNavigation();
-  const { exchangeRates, updateExchangeRates } = useCart();
+  const { exchangeRates, updateExchangeRates, businessInfo, updateBusinessInfo } = useCart();
   const { role } = useUser();
   const isAdmin = role?.toLowerCase() === 'admin' || role?.toLowerCase() === 'owner';
 
@@ -37,8 +38,14 @@ const ConfigExchangeRatesScreen = () => {
     setTempRates(exchangeRates || { USD: 58.00, EUR: 63.00, COP: 0.015, MXN: 3.50 });
   }, [exchangeRates]);
 
-  const saveRates = () => {
+  const saveRates = async () => {
+    const res = await saveBusinessInfo({ ...businessInfo, exchangeRates: tempRates }).catch(() => null);
+    if (!res?.success) {
+      showAlert('Error', 'No se pudieron guardar las tasas en el servidor.');
+      return;
+    }
     updateExchangeRates(tempRates);
+    updateBusinessInfo({ ...businessInfo, exchangeRates: tempRates });
     showAlert('Éxito', 'Tasas de cambio actualizadas correctamente.');
     navigation.goBack();
   };

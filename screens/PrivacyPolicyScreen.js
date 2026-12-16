@@ -91,12 +91,12 @@ const PrivacyPolicyScreen = ({ navigation }) => {
           <FontAwesome5 name="arrow-left" size={18} color="#FFF" />
         </TouchableOpacity>
         <Text style={styles.headerTitle} numberOfLines={1}>
-          {txt.privacyTitle || 'Política de privacidad'}
+          {txt.privacyTitle || ''}
         </Text>
       </View>
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.intro}>
-          {txt.privacyIntro || 'Esta pantalla explica qué datos trata DSicario, para qué, y los términos de uso. Al usar la app los aceptas; si no estás de acuerdo, no continúes.'}
+          {txt.privacyIntro || ''}
         </Text>
         {sections.map((s, i) => (
           <View key={`${s.title}-${i}`}>
@@ -106,7 +106,7 @@ const PrivacyPolicyScreen = ({ navigation }) => {
         ))}
         <Text style={[styles.intro, { marginTop: spacing.lg }]}>
           {isClientMode === false
-            ? (txt.privacyStaffNote || 'Como personal, tu disponibilidad y tus pedidos asignados se muestran en los paneles de trabajo correspondientes.')
+            ? (txt.privacyStaffNote || '')
             : ''}
         </Text>
       </ScrollView>

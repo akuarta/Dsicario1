@@ -152,23 +152,23 @@ const JoinUsScreen = ({ navigation }) => {
   }), [colors]);
 
   const deptLabel = (id) => {
-    if (id === 'Cocina') return txt.joinDeptKitchen || 'Cocina';
-    if (id === 'Mesero') return txt.joinDeptWaiter || 'Mesero';
-    return txt.joinDeptDelivery || 'Delivery';
+    if (id === 'Cocina') return txt.joinDeptKitchen || '';
+    if (id === 'Mesero') return txt.joinDeptWaiter || '';
+    return txt.joinDeptDelivery || '';
   };
 
   const handleSubmit = async () => {
     if (submitting) return;
     if (!dept) {
-      showAlert(txt.joinErrorTitle || 'Error', txt.joinErrorDept || 'Elige el departamento que quieres ocupar.');
+      showAlert(txt.joinErrorTitle || '', txt.joinErrorDept || '');
       return;
     }
     if (!acceptedTerms) {
-      showAlert(txt.joinErrorTitle || 'Error', txt.joinTermsRequired || 'Debes aceptar los términos de empleado para enviar la solicitud.');
+      showAlert(txt.joinErrorTitle || '', txt.joinTermsRequired || '');
       return;
     }
     if (!String(telefono || '').trim()) {
-      showAlert(txt.joinErrorTitle || 'Error', txt.joinErrorPhone || 'Escribe un teléfono de contacto.');
+      showAlert(txt.joinErrorTitle || '', txt.joinErrorPhone || '');
       return;
     }
     setSubmitting(true);
@@ -193,13 +193,13 @@ const JoinUsScreen = ({ navigation }) => {
         },
       });
       if (res?.success) {
-        showAlert(txt.joinSuccessTitle || '✅ Solicitud enviada', txt.joinSuccessBody || 'El propietario revisará tu solicitud. Te avisaremos la decisión.');
+        showAlert(txt.joinSuccessTitle || '', txt.joinSuccessBody || '');
         navigation.goBack();
       } else {
-        showAlert(txt.joinErrorTitle || 'Error', txt.joinErrorSave || 'No se pudo enviar la solicitud. Inténtalo de nuevo.');
+        showAlert(txt.joinErrorTitle || '', txt.joinErrorSave || '');
       }
     } catch (e) {
-      showAlert(txt.joinErrorTitle || 'Error', txt.joinErrorSave || 'No se pudo enviar la solicitud. Inténtalo de nuevo.');
+      showAlert(txt.joinErrorTitle || '', txt.joinErrorSave || '');
     } finally {
       setSubmitting(false);
     }
@@ -212,28 +212,28 @@ const JoinUsScreen = ({ navigation }) => {
           <FontAwesome5 name="arrow-left" size={18} color="#FFF" />
         </TouchableOpacity>
         <Text style={styles.headerTitle} numberOfLines={1}>
-          {txt.joinTitle || 'Únete al equipo'}
+          {txt.joinTitle || ''}
         </Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.intro}>
-          {txt.joinIntro || 'Cuéntanos en qué departamento te gustaría trabajar. Tu solicitud le llega al propietario, quien la aprueba o rechaza.'}
+          {txt.joinIntro || ''}
         </Text>
 
         {pendingAlready ? (
           <View style={styles.pendingBox}>
             <FontAwesome5 name="clock" size={30} color={colors.primary} />
             <Text style={[styles.optionTitle, { marginTop: 10 }]}>
-              {txt.joinPendingTitle || 'Ya tienes una solicitud en curso'}
+              {txt.joinPendingTitle || ''}
             </Text>
             <Text style={styles.optionDesc}>
-              {txt.joinPendingBody || 'El propietario está revisándola. Te avisaremos cuando decida.'}
+              {txt.joinPendingBody || ''}
             </Text>
           </View>
         ) : (
           <>
-            <Text style={styles.label}>{txt.joinDeptLabel || 'DEPARTAMENTO QUE QUIERES OCUPAR'}</Text>
+            <Text style={styles.label}>{txt.joinDeptLabel || ''}</Text>
             <View style={styles.optionRow}>
               {DEPARTMENTS.map((d) => (
                 <TouchableOpacity
@@ -248,7 +248,7 @@ const JoinUsScreen = ({ navigation }) => {
               ))}
             </View>
 
-            <Text style={styles.label}>{txt.joinTipLabel || 'CÓMO QUIERES TU PROPINA'}</Text>
+            <Text style={styles.label}>{txt.joinTipLabel || ''}</Text>
             <View style={styles.optionRow}>
               <TouchableOpacity
                 activeOpacity={0.8}
@@ -256,8 +256,8 @@ const JoinUsScreen = ({ navigation }) => {
                 style={[styles.optionCard, tipPref === 'individual' && styles.optionCardActive]}
               >
                 <FontAwesome5 name="user" size={24} color={tipPref === 'individual' ? colors.primary : colors.text.secondary} />
-                <Text style={styles.optionTitle}>{txt.joinTipIndividual || 'Individual'}</Text>
-                <Text style={styles.optionDesc}>{txt.joinTipIndividualDesc || 'Te quedas con la propina de tus pedidos.'}</Text>
+                <Text style={styles.optionTitle}>{txt.joinTipIndividual || ''}</Text>
+                <Text style={styles.optionDesc}>{txt.joinTipIndividualDesc || ''}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 activeOpacity={0.8}
@@ -265,12 +265,12 @@ const JoinUsScreen = ({ navigation }) => {
                 style={[styles.optionCard, tipPref === 'generalizada' && styles.optionCardActive]}
               >
                 <FontAwesome5 name="users" size={24} color={tipPref === 'generalizada' ? colors.primary : colors.text.secondary} />
-                <Text style={styles.optionTitle}>{txt.joinTipPooled || 'Generalizada'}</Text>
-                <Text style={styles.optionDesc}>{txt.joinTipPooledDesc || 'Se reparte en partes iguales entre quienes elijan esta opción.'}</Text>
+                <Text style={styles.optionTitle}>{txt.joinTipPooled || ''}</Text>
+                <Text style={styles.optionDesc}>{txt.joinTipPooledDesc || ''}</Text>
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.label}>{txt.joinPhoneLabel || 'TELÉFONO DE CONTACTO'}</Text>
+            <Text style={styles.label}>{txt.joinPhoneLabel || ''}</Text>
             <TextInput
               style={styles.input}
               value={telefono}
@@ -280,12 +280,12 @@ const JoinUsScreen = ({ navigation }) => {
               keyboardType="phone-pad"
             />
 
-            <Text style={styles.label}>{txt.joinMessageLabel || 'MENSAJE (OPCIONAL)'}</Text>
+            <Text style={styles.label}>{txt.joinMessageLabel || ''}</Text>
             <TextInput
               style={[styles.input, { minHeight: 84, textAlignVertical: 'top' }]}
               value={mensaje}
               onChangeText={setMensaje}
-              placeholder={txt.joinMessagePlaceholder || 'Cuéntanos tu experiencia…'}
+              placeholder={txt.joinMessagePlaceholder || ''}
               placeholderTextColor={colors.textSecondary}
               multiline
             />
@@ -295,18 +295,18 @@ const JoinUsScreen = ({ navigation }) => {
                 <FontAwesome5 name={acceptedTerms ? 'check-square' : 'square'} size={22} color={acceptedTerms ? colors.primary : colors.text.secondary} />
               </TouchableOpacity>
               <Text style={[styles.optionDesc, { flex: 1, textAlign: 'left', fontSize: 13, lineHeight: 18 }]}>
-                {txt.joinAcceptTermsPrefix || 'Acepto los '}
+                {txt.joinAcceptTermsPrefix || ''}
                 <Text onPress={() => setTermsVisible(true)} style={{ color: colors.primary, fontWeight: '900', textDecorationLine: 'underline' }}>
-                  {txt.joinTermsLink || 'términos de empleado'}
+                  {txt.joinTermsLink || ''}
                 </Text>
-                {txt.joinAcceptTermsSuffix || ' (distintos a los del usuario normal).'}
+                {txt.joinAcceptTermsSuffix || ''}
               </Text>
             </View>
 
             <AppButton
               variant="primary"
               solid
-              title={txt.joinSubmit || 'Enviar solicitud'}
+              title={txt.joinSubmit || ''}
               icon="paper-plane"
               loading={submitting}
               disabled={submitting}
@@ -324,7 +324,7 @@ const JoinUsScreen = ({ navigation }) => {
               <FontAwesome5 name="times" size={18} color="#FFF" />
             </TouchableOpacity>
             <Text style={styles.headerTitle} numberOfLines={1}>
-              {txt.joinTermsTitle || 'Términos de empleado'}
+              {txt.joinTermsTitle || ''}
             </Text>
           </View>
           <ScrollView contentContainerStyle={styles.content}>
@@ -337,7 +337,7 @@ const JoinUsScreen = ({ navigation }) => {
             <AppButton
               variant="primary"
               solid
-              title={txt.joinTermsAccept || 'Entendido'}
+              title={txt.joinTermsAccept || ''}
               onPress={() => { setAcceptedTerms(true); setTermsVisible(false); }}
               style={{ marginTop: spacing.md }}
             />

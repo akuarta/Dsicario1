@@ -497,10 +497,10 @@ const OwnerHomeScreen = ({ navigation }) => {
         idField: 'ID_Solicitud',
         data: { 'ID_Solicitud': sol.ID_Solicitud || sol.id, 'Estado': 'Aprobada' },
       });
-      showAlert(txt.ownerHomeSolApprovedTitle || '✅ Solicitud aprobada', `${sol.Nombre || ''} ahora es ${dept}.`);
+      showAlert(txt.ownerHomeSolApprovedTitle || '', `${sol.Nombre || ''} ahora es ${dept}.`);
       loadData(true);
     } catch (e) {
-      showAlert(txt.ownerHomeSolError || 'Error', txt.ownerHomeSolApproveError || 'No se pudo aprobar la solicitud.');
+      showAlert(txt.ownerHomeSolError || '', txt.ownerHomeSolApproveError || '');
     }
   };
 
@@ -514,18 +514,18 @@ const OwnerHomeScreen = ({ navigation }) => {
       });
       loadData(true);
     } catch (e) {
-      showAlert(txt.ownerHomeSolError || 'Error', txt.ownerHomeSolRejectError || 'No se pudo rechazar la solicitud.');
+      showAlert(txt.ownerHomeSolError || '', txt.ownerHomeSolRejectError || '');
     }
   };
 
   const idleLabel = (emp) => {
-    if (!emp.enLinea) return emp.online ? (txt.ownerHomeStale || 'Sin señal') : (txt.ownerHomeOffline || 'Desconectado');
-    if (!emp.activo) return txt.ownerHomeNotAuthorized || 'Sin autorización del Owner';
-    if (!emp.disponible) return txt.ownerHomeNotAvailable || 'No disponible';
-    if (emp.kind === 'rider') return txt.ownerHomeIdleRider || 'Disponible para ruta';
-    if (emp.kind === 'cocina') return txt.ownerHomeIdleKitchen || 'Sin pedidos en cocina';
-    if (emp.kind === 'mesero') return txt.ownerHomeIdleWaiter || 'Sin mesas activas';
-    return txt.ownerHomeIdleAdmin || 'Coordinando el negocio';
+    if (!emp.enLinea) return emp.online ? (txt.ownerHomeStale || '') : (txt.ownerHomeOffline || '');
+    if (!emp.activo) return txt.ownerHomeNotAuthorized || '';
+    if (!emp.disponible) return txt.ownerHomeNotAvailable || '';
+    if (emp.kind === 'rider') return txt.ownerHomeIdleRider || '';
+    if (emp.kind === 'cocina') return txt.ownerHomeIdleKitchen || '';
+    if (emp.kind === 'mesero') return txt.ownerHomeIdleWaiter || '';
+    return txt.ownerHomeIdleAdmin || '';
   };
 
   const renderEmployee = ({ item: emp }) => {
@@ -555,8 +555,8 @@ const OwnerHomeScreen = ({ navigation }) => {
             <View style={[styles.dot, { backgroundColor: emp.enLinea ? '#22C55E' : (emp.online ? '#F59E0B' : '#9CA3AF') }]} />
             <Text style={[styles.presenceText, { color: emp.enLinea ? '#22C55E' : (emp.online ? '#F59E0B' : colors.text.secondary) }]}>
               {emp.enLinea
-                ? (txt.ownerHomeOnline || 'En línea')
-                : (emp.online ? (txt.ownerHomeStale || 'Sin señal') : (txt.ownerHomeOffline || 'Desconectado'))}
+                ? (txt.ownerHomeOnline || '')
+                : (emp.online ? (txt.ownerHomeStale || '') : (txt.ownerHomeOffline || ''))}
             </Text>
             <View
               style={{
@@ -568,7 +568,7 @@ const OwnerHomeScreen = ({ navigation }) => {
               }}
             >
               <Text style={{ fontSize: 9, fontWeight: '800', color: emp.disponible ? '#16A34A' : colors.text.secondary }}>
-                {emp.disponible ? (txt.ownerHomeAvailable || 'DISPONIBLE') : (txt.ownerHomeUnavailable || 'NO DISP.')}
+                {emp.disponible ? (txt.ownerHomeAvailable || '') : (txt.ownerHomeUnavailable || '')}
               </Text>
             </View>
             <View
@@ -581,7 +581,7 @@ const OwnerHomeScreen = ({ navigation }) => {
               }}
             >
               <Text style={{ fontSize: 9, fontWeight: '800', color: emp.activo ? '#2563EB' : '#DC2626' }}>
-                {emp.activo ? (txt.ownerHomeActive || 'ACTIVO') : (txt.ownerHomeInactive || 'INACTIVO')}
+                {emp.activo ? (txt.ownerHomeActive || '') : (txt.ownerHomeInactive || '')}
               </Text>
             </View>
             {emp.email ? <Text style={styles.emailText}> · {emp.email}</Text> : null}
@@ -601,25 +601,25 @@ const OwnerHomeScreen = ({ navigation }) => {
             <Text style={styles.noTask}>{idleLabel(emp)}</Text>
           )}
           {emp.current.length > 2 && !isOpen ? (
-            <Text style={styles.noTask}>{`+${emp.current.length - 2} ${txt.ownerHomeMore || 'tareas más (toca para ver)'}`}</Text>
+            <Text style={styles.noTask}>{`+${emp.current.length - 2} ${txt.ownerHomeMore || ''}`}</Text>
           ) : null}
 
           <View style={styles.metricsRow}>
-            <Text style={styles.metricText}>{`${txt.ownerHomeToday || 'Hoy'}: ${emp.todayCount}`}</Text>
-            <Text style={styles.metricText}>{`${txt.ownerHomeInProgress || 'En curso'}: ${emp.current.length}`}</Text>
+            <Text style={styles.metricText}>{`${txt.ownerHomeToday || ''}: ${emp.todayCount}`}</Text>
+            <Text style={styles.metricText}>{`${txt.ownerHomeInProgress || ''}: ${emp.current.length}`}</Text>
             {(emp.kind === 'mesero') ? (
               <Text style={styles.metricText}>
-                {`${txt.ownerHomeTipToday || 'Propina hoy'}: ${formatPrice(emp.propinaHoy || 0)}${emp.propinaPref === 'generalizada' ? ` (${txt.ownerHomeTipPooled || 'generalizada'})` : ''}`}
+                {`${txt.ownerHomeTipToday || ''}: ${formatPrice(emp.propinaHoy || 0)}${emp.propinaPref === 'generalizada' ? ` (${txt.ownerHomeTipPooled || ''})` : ''}`}
               </Text>
             ) : null}
             {emp.comisionActiva && emp.comisionPct > 0 ? (
               <Text style={styles.metricText}>
-                {`${txt.ownerHomeCommissionToday || 'Comisión hoy'}: ${formatPrice(emp.comisionHoy || 0)} (${emp.comisionPct}%)`}
+                {`${txt.ownerHomeCommissionToday || ''}: ${formatPrice(emp.comisionHoy || 0)} (${emp.comisionPct}%)`}
               </Text>
             ) : null}
             {emp.oldestMs != null ? (
               <Text style={[styles.metricText, emp.slow && styles.taskSlow]}>
-                {`${txt.ownerHomeOldest || 'Más antiguo'}: ${formatElapsed(emp.oldestMs)}`}
+                {`${txt.ownerHomeOldest || ''}: ${formatElapsed(emp.oldestMs)}`}
               </Text>
             ) : null}
           </View>
@@ -627,7 +627,7 @@ const OwnerHomeScreen = ({ navigation }) => {
           {isOpen && emp.recentToday.length > 0 ? (
             <View style={styles.expandedBox}>
               <Text style={styles.expandedLine}>
-                {`${txt.ownerHomeToday || 'Hoy'}: ${emp.recentToday.map((o) => `#${String(o.id || '').slice(-6).toUpperCase()}`).join(' · ')}`}
+                {`${txt.ownerHomeToday || ''}: ${emp.recentToday.map((o) => `#${String(o.id || '').slice(-6).toUpperCase()}`).join(' · ')}`}
               </Text>
             </View>
           ) : null}
@@ -649,11 +649,11 @@ const OwnerHomeScreen = ({ navigation }) => {
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeaderRow}>
           <FontAwesome5 name="box-open" size={16} color={colors.primary} />
-          <Text style={styles.sectionTitle}>{txt.ownerHomeProductsTitle || 'Productos e inventario'}</Text>
+          <Text style={styles.sectionTitle}>{txt.ownerHomeProductsTitle || ''}</Text>
         </View>
         {extraSections.lowStock.length > 0 ? (
           <>
-            <Text style={styles.alertTitle}>{`${extraSections.lowStock.length} ${txt.ownerHomeLowStock || 'insumos en bajo stock'}`}</Text>
+            <Text style={styles.alertTitle}>{`${extraSections.lowStock.length} ${txt.ownerHomeLowStock || ''}`}</Text>
             {extraSections.lowStock.slice(0, 8).map((i) => (
               <Text key={i.id} style={styles.sectionLine}>
                 {`• ${i.nombre}: ${i.stockActual} / mín. ${i.stockMinimo} ${i.tipoMedida || ''}`}
@@ -661,31 +661,31 @@ const OwnerHomeScreen = ({ navigation }) => {
             ))}
           </>
         ) : (
-          <Text style={styles.okLine}>{txt.ownerHomeStockOk || 'Inventario sin alertas de stock.'}</Text>
+          <Text style={styles.okLine}>{txt.ownerHomeStockOk || ''}</Text>
         )}
-        <Text style={styles.subSectionTitle}>{txt.ownerHomeTopToday || 'Más usados hoy'}</Text>
+        <Text style={styles.subSectionTitle}>{txt.ownerHomeTopToday || ''}</Text>
         {extraSections.topProducts.length > 0 ? extraSections.topProducts.map((p, idx) => (
           <Text key={p.nombre} style={styles.sectionLine}>{`${idx + 1}. ${p.nombre} ×${p.qty}`}</Text>
-        )) : <Text style={styles.okLine}>{txt.ownerHomeNoSalesToday || 'Sin ventas hoy todavía.'}</Text>}
+        )) : <Text style={styles.okLine}>{txt.ownerHomeNoSalesToday || ''}</Text>}
       </View>
 
       {pendingSolicitudes.length > 0 ? (
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeaderRow}>
             <FontAwesome5 name="user-plus" size={16} color={colors.primary} />
-            <Text style={styles.sectionTitle}>{`${txt.ownerHomeSolicitudes || 'Solicitudes para unirse'} (${pendingSolicitudes.length})`}</Text>
+            <Text style={styles.sectionTitle}>{`${txt.ownerHomeSolicitudes || ''} (${pendingSolicitudes.length})`}</Text>
           </View>
           {pendingSolicitudes.map((sol) => (
             <View key={sol.ID_Solicitud || sol.id} style={{ marginTop: 10 }}>
               <Text style={styles.sectionLine}>
-                {`• ${sol.Nombre || ''} — ${sol.Departamento || ''} · ${String(sol.Propina_Pref || 'individual') === 'generalizada' ? (txt.ownerHomeTipPooled || 'generalizada') : (txt.ownerHomeTipIndividual || 'individual')}`}
+                {`• ${sol.Nombre || ''} — ${sol.Departamento || ''} · ${String(sol.Propina_Pref || 'individual') === 'generalizada' ? (txt.ownerHomeTipPooled || '') : (txt.ownerHomeTipIndividual || '')}`}
               </Text>
               {sol.Email ? <Text style={styles.sectionLine}>{sol.Email}</Text> : null}
               {sol.Telefono ? <Text style={styles.sectionLine}>{sol.Telefono}</Text> : null}
               {sol.Mensaje ? <Text style={styles.sectionLine}>{sol.Mensaje}</Text> : null}
               <ButtonRow>
-                <AppButton size="sm" variant="success" icon="check" title={txt.ownerHomeApprove || 'Aprobar'} onPress={() => handleApproveSolicitud(sol)} />
-                <AppButton size="sm" variant="error" icon="times" title={txt.ownerHomeReject || 'Rechazar'} onPress={() => handleRejectSolicitud(sol)} />
+                <AppButton size="sm" variant="success" icon="check" title={txt.ownerHomeApprove || ''} onPress={() => handleApproveSolicitud(sol)} />
+                <AppButton size="sm" variant="error" icon="times" title={txt.ownerHomeReject || ''} onPress={() => handleRejectSolicitud(sol)} />
               </ButtonRow>
             </View>
           ))}
@@ -695,15 +695,15 @@ const OwnerHomeScreen = ({ navigation }) => {
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeaderRow}>
           <FontAwesome5 name="users" size={16} color={colors.primary} />
-          <Text style={styles.sectionTitle}>{txt.ownerHomeClientsTitle || 'Clientes en la app'}</Text>
+          <Text style={styles.sectionTitle}>{txt.ownerHomeClientsTitle || ''}</Text>
         </View>
         <Text style={styles.bigCount}>
-          {`${extraSections.clientsOnline.length} ${txt.ownerHomeClientsOnline || 'en línea'} · ${extraSections.clientsTotal} ${txt.ownerHomeClientsTotal || 'registrados'}`}
+          {`${extraSections.clientsOnline.length} ${txt.ownerHomeClientsOnline || ''} · ${extraSections.clientsTotal} ${txt.ownerHomeClientsTotal || ''}`}
         </Text>
         {extraSections.clientsOnline.length > 0 ? (
           <Text style={styles.sectionLine}>{extraSections.clientsOnline.slice(0, 10).map((c) => c.name).join(' · ')}</Text>
         ) : (
-          <Text style={styles.okLine}>{txt.ownerHomeNoClientsOnline || 'Ningún cliente en línea ahora.'}</Text>
+          <Text style={styles.okLine}>{txt.ownerHomeNoClientsOnline || ''}</Text>
         )}
       </View>
     </View>
@@ -717,41 +717,41 @@ const OwnerHomeScreen = ({ navigation }) => {
             <FontAwesome5 name="bars" size={20} color="#FFF" />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
-            <Text style={styles.headerTitle}>{txt.ownerHomeTitle || 'Personal en vivo'}</Text>
+            <Text style={styles.headerTitle}>{txt.ownerHomeTitle || ''}</Text>
             <Text style={styles.headerSub}>
-              {myEmail ? `${myEmail} · ` : ''}{txt.ownerHomeSubtitle || 'Quién está en línea, disponible y activo'}
+              {myEmail ? `${myEmail} · ` : ''}{txt.ownerHomeSubtitle || ''}
             </Text>
           </View>
         </View>
         <View style={styles.summaryRow}>
           <View style={styles.summaryChip}>
             <Text style={styles.summaryNum}>{summary.online}/{summary.total}</Text>
-            <Text style={styles.summaryLabel}>{txt.ownerHomeOnlineNow || 'EN LÍNEA'}</Text>
+            <Text style={styles.summaryLabel}>{txt.ownerHomeOnlineNow || ''}</Text>
           </View>
           <View style={styles.summaryChip}>
             <Text style={styles.summaryNum}>{summary.available}</Text>
-            <Text style={styles.summaryLabel}>{txt.ownerHomeAvailableNow || 'DISPONIBLES'}</Text>
+            <Text style={styles.summaryLabel}>{txt.ownerHomeAvailableNow || ''}</Text>
           </View>
           <View style={styles.summaryChip}>
             <Text style={styles.summaryNum}>{summary.active}</Text>
-            <Text style={styles.summaryLabel}>{txt.ownerHomeActiveNow || 'ACTIVOS'}</Text>
+            <Text style={styles.summaryLabel}>{txt.ownerHomeActiveNow || ''}</Text>
           </View>
           <View style={styles.summaryChip}>
             <Text style={styles.summaryNum}>{summary.activeOrders}</Text>
-            <Text style={styles.summaryLabel}>{txt.ownerHomeActiveOrders || 'PEDIDOS ACTIVOS'}</Text>
+            <Text style={styles.summaryLabel}>{txt.ownerHomeActiveOrders || ''}</Text>
           </View>
         </View>
         <TouchableOpacity
           style={styles.gestionBtn}
           onPress={() => navigation.navigate('GestionTab', { screen: 'Gestion' })}
           accessibilityRole="button"
-          accessibilityLabel={txt.ownerHomeGestion || 'Panel de Gestión'}
+          accessibilityLabel={txt.ownerHomeGestion || ''}
         >
           <FontAwesome5 name="tools" size={16} color="#FFF" />
           <View style={{ flex: 1 }}>
-            <Text style={styles.gestionBtnText}>{txt.ownerHomeGestion || 'PANEL DE GESTIÓN'}</Text>
+            <Text style={styles.gestionBtnText}>{txt.ownerHomeGestion || ''}</Text>
             <Text style={styles.gestionBtnSub}>
-              {txt.ownerHomeGestionSub || 'Empleados, pagos y operación'}
+              {txt.ownerHomeGestionSub || ''}
             </Text>
           </View>
           <FontAwesome5 name="chevron-right" size={12} color="rgba(255,255,255,0.85)" />
@@ -761,7 +761,7 @@ const OwnerHomeScreen = ({ navigation }) => {
       {loading ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={styles.emptyText}>{txt.ownerHomeLoading || 'Cargando personal…'}</Text>
+          <Text style={styles.emptyText}>{txt.ownerHomeLoading || ''}</Text>
         </View>
       ) : (
         <FlatList
@@ -776,7 +776,7 @@ const OwnerHomeScreen = ({ navigation }) => {
           ListEmptyComponent={
             <View style={styles.center}>
               <FontAwesome5 name="users" size={40} color={colors.text.secondary} />
-              <Text style={styles.emptyText}>{txt.ownerHomeEmpty || 'No hay personal registrado todavía.'}</Text>
+              <Text style={styles.emptyText}>{txt.ownerHomeEmpty || ''}</Text>
             </View>
           }
         />

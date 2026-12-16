@@ -353,8 +353,8 @@ const ConfigPersonalDataScreen = () => {
             <Text style={styles.label}>Formato de hora</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
               {[
-                { key: '12h', label: (businessInfo?.texts?.hora12 || '12 horas (AM/PM)') },
-                { key: '24h', label: (businessInfo?.texts?.hora24 || '24 horas') },
+                { key: '12h', label: (businessInfo?.texts?.hora12 || '') },
+                { key: '24h', label: (businessInfo?.texts?.hora24 || '') },
               ].map(opt => (
                 <TouchableOpacity
                   key={opt.key}
@@ -373,11 +373,11 @@ const ConfigPersonalDataScreen = () => {
             <Text style={[styles.label, { marginTop: 14 }]}>Tipo de horario</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
               {[
-                { key: 'diario', label: (businessInfo?.texts?.schedDiario || 'Diario') },
-                { key: 'interdiario', label: (businessInfo?.texts?.schedInterdiario || 'Interdiario') },
-                { key: 'lun-vie', label: (businessInfo?.texts?.schedLunVie || 'Lunes a viernes') },
-                { key: 'fin-semana', label: (businessInfo?.texts?.schedFinSemana || 'Fin de semana') },
-                { key: 'personalizado', label: (businessInfo?.texts?.schedPersonalizado || 'Personalizado') },
+                { key: 'diario', label: (businessInfo?.texts?.schedDiario || '') },
+                { key: 'interdiario', label: (businessInfo?.texts?.schedInterdiario || '') },
+                { key: 'lun-vie', label: (businessInfo?.texts?.schedLunVie || '') },
+                { key: 'fin-semana', label: (businessInfo?.texts?.schedFinSemana || '') },
+                { key: 'personalizado', label: (businessInfo?.texts?.schedPersonalizado || '') },
               ].map(opt => (
                 <TouchableOpacity
                   key={opt.key}

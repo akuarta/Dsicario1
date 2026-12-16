@@ -156,18 +156,18 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
     // Textos de negocio desde el servidor (R12). El respaldo solo vive
     // mientras TextosNegocio aun no existe en Principal; en cuanto el
     // dato llega, la pantalla lo usa sin recompilar.
-    const specialLabel = businessInfo?.texts?.specialTodayLabel || 'Especial del día';
-    const sugerenciaLabel = businessInfo?.texts?.suggestionsLabel || 'Sugerencia';
+    const specialLabel = businessInfo?.texts?.specialTodayLabel || '';
+    const sugerenciaLabel = businessInfo?.texts?.suggestionsLabel || '';
     if (isPreOrderMode) {
       return [
-        { key: 'all', label: businessInfo?.texts?.preorderAllLabel || 'Todos', icon: 'list' },
-        { key: 'preorder_only', label: businessInfo?.texts?.preorderOnlyLabel || 'Pre orden', icon: 'clock' },
+        { key: 'all', label: businessInfo?.texts?.preorderAllLabel || '', icon: 'list' },
+        { key: 'preorder_only', label: businessInfo?.texts?.preorderOnlyLabel || '', icon: 'clock' },
         { key: 'special-today', label: specialLabel, icon: 'star' },
         { key: 'suggestions', label: sugerenciaLabel, icon: 'thumbs-up' },
       ];
     }
     return [
-      { key: 'all', label: businessInfo?.texts?.exploreAllLabel || 'Todos', icon: 'th-large' },
+      { key: 'all', label: businessInfo?.texts?.exploreAllLabel || '', icon: 'th-large' },
       // Edicion especial/limitada del dia: bandera de DATOS del servidor
       // (Edicion_Especial). La seccion se muestra siempre en Explorar;
       // su texto viene de TextosNegocio y gana en cuanto el dato existe.
@@ -355,46 +355,46 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
           {
             target: 'inicio-logo',
             delay: 500,
-            title: txt.tourWelcomeTitle || 'Bienvenido a DSicario',
-            body: txt.tourWelcomeBody || 'Este es tu Inicio: aqui ves lo nuevo, las ofertas y los recomendados. Te muestro los botones en menos de un minuto.',
+            title: txt.tourWelcomeTitle || '',
+            body: txt.tourWelcomeBody || '',
           },
           {
             target: 'inicio-buscar',
             interact: true,
             action: 'close-drawer',
             expect: demoProduct?.nombre,
-            title: txt.tourSearchTitle || 'Busca tu antojo',
-            body: txt.tourSearchBody || `Toca aqui y escribe "${demoProduct?.nombre || 'el producto'}". Cuando termines de escribirlo, seguimos.`,
+            title: txt.tourSearchTitle || '',
+            body: (txt.tourSearchBody || '').replace('{producto}', demoProduct?.nombre || 'el producto'),
           },
           {
             target: 'inicio-filtros',
             interact: true,
             action: 'close-drawer',
-            title: txt.tourFilterTitle || 'Filtros rapidos',
-            body: txt.tourFilterBody || 'Con este boton filtras por categoria, ofertas, recomendados y mas, sin dar vueltas.',
+            title: txt.tourFilterTitle || '',
+            body: txt.tourFilterBody || '',
           },
           {
             target: 'inicio-producto',
             interact: true,
             action: 'close-drawer',
-            title: txt.tourProductTitle || 'Toca un producto',
-            body: txt.tourProductBody || 'Toca un producto para abrir su ficha con fotos, precio y opciones.',
+            title: txt.tourProductTitle || '',
+            body: txt.tourProductBody || '',
           },
           {
             target: 'explorar-buscar',
             interact: true,
             route: toTabs('ExplorarTab'),
             delay: 700,
-            title: txt.tourExploreTitle || 'Explora el catalogo',
-            body: txt.tourExploreBody || 'Aqui estan todos los productos por categoria. Usa el buscador o toca un producto para ver su ficha.',
+            title: txt.tourExploreTitle || '',
+            body: txt.tourExploreBody || '',
           },
           {
             target: 'detalle-agregar',
             interact: true,
             route: toTabs('ExplorarTab', { screen: 'ProductDetail', params: { product: demoProduct } }),
             delay: 850,
-            title: txt.tourDetailTitle || 'La ficha del producto',
-            body: txt.tourDetailBody || 'Esto es lo que ves en cada producto: foto, precio y el boton para agregarlo al carrito.',
+            title: txt.tourDetailTitle || '',
+            body: txt.tourDetailBody || '',
           },
           {
             target: 'carrito-checkout',
@@ -402,60 +402,60 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
             route: toTabs('CarritoTab'),
             demoProduct,
             delay: 850,
-            title: txt.tourDemoCartTitle || 'Tu carrito (ejemplo)',
-            body: txt.tourDemoCartBody || 'Toca Continuar para ver el pago. El producto de ejemplo es solo local: no se envia a cocina ni al servidor y se quita solo al terminar el tour.',
+            title: txt.tourDemoCartTitle || '',
+            body: txt.tourDemoCartBody || '',
           },
           {
             target: 'drawer-perfil',
             route: toTabs('InicioTab'),
             action: 'open-drawer',
             delay: 850,
-            title: txt.tourDrawerTitle || 'Tu menu (drawer)',
-            body: txt.tourDrawerBody || 'Este es el menu lateral: tu perfil y los accesos rapidos de tu cuenta.',
+            title: txt.tourDrawerTitle || '',
+            body: txt.tourDrawerBody || '',
           },
           {
             target: 'drawer-abierto',
             action: 'open-drawer',
             delay: 450,
-            title: txt.tourOpenTitle || 'Abierto o cerrado del local',
-            body: txt.tourOpenBody || 'Este switch, debajo de tu ID, abre o cierra el local al momento y queda guardado en el servidor. Sin tocarlo, manda el horario configurado.',
+            title: txt.tourOpenTitle || '',
+            body: txt.tourOpenBody || '',
           },
           {
             target: 'drawer-menu',
             interact: true,
             action: 'open-drawer',
             delay: 450,
-            title: txt.tourMenuTitle || 'Historial, favoritos y mas',
-            body: txt.tourMenuBody || 'Desde el menu llegas a tu carrito, historial de compras, favoritos y configuracion.',
+            title: txt.tourMenuTitle || '',
+            body: txt.tourMenuBody || '',
           },
           {
             target: 'historial-lista',
             route: toTabs('Historial'),
             action: 'close-drawer',
             delay: 850,
-            title: txt.tourHistoryTitle || 'Historial de compras',
-            body: txt.tourHistoryBody || 'Aqui quedan tus pedidos anteriores y su estado, para volver a verlos cuando quieras.',
+            title: txt.tourHistoryTitle || '',
+            body: txt.tourHistoryBody || '',
           },
           {
             target: 'favoritos-lista',
             route: toTabs('Favoritos'),
             delay: 750,
-            title: txt.tourFavoritesTitle || 'Favoritos',
-            body: txt.tourFavoritesBody || 'Los productos que marcas con el corazon quedan guardados aqui para encontrarlos rapido.',
+            title: txt.tourFavoritesTitle || '',
+            body: txt.tourFavoritesBody || '',
           },
           {
             target: 'pedidos-lista',
             route: toTabs('PedidosTab'),
             delay: 750,
-            title: txt.tourOrdersTitle || 'Mis pedidos',
-            body: txt.tourOrdersBody || 'Aqui sigue el estado de tus pedidos activos: en preparacion, en camino y entregados.',
+            title: txt.tourOrdersTitle || '',
+            body: txt.tourOrdersBody || '',
           },
           {
             target: 'inicio-tabs',
             route: toTabs('InicioTab'),
             delay: 750,
-            title: txt.tourTabsTitle || 'Navega la app',
-            body: txt.tourTabsBody || 'Ya conoces Inicio, Explorar, la ficha, el carrito y el menu. Toca "Listo" y a pedir en DSicario.',
+            title: txt.tourTabsTitle || '',
+            body: txt.tourTabsBody || '',
           },
         // Saltar (propietario): en la primera vez en este tour el boton
         // aparece recien despues de Inicio + Explorar + ficha + Checkout
@@ -1001,7 +1001,7 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
         {isBusinessClosedNow && (
           <View style={{ backgroundColor: darkMode ? colors.primary + '30' : '#2D0050', paddingVertical: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
             <FontAwesome5 name="moon" size={14} color={darkMode ? colors.primary : '#B19CD9'} />
-            <Text style={{ color: darkMode ? colors.text.primary : '#E6E6FA', fontWeight: 'bold', fontSize: 13 }}>{businessInfo?.texts?.closedBanner || 'MODO PRE-ORDEN ACTIVO: RECIBE AL ABRIR 🌙'}</Text>
+            <Text style={{ color: darkMode ? colors.text.primary : '#E6E6FA', fontWeight: 'bold', fontSize: 13 }}>{businessInfo?.texts?.closedBanner || ''}</Text>
           </View>
         )}
 
@@ -1162,7 +1162,7 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
         {isBusinessClosedNow && (
           <View style={{ backgroundColor: darkMode ? colors.primary + '30' : '#2D0050', paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
             <FontAwesome5 name="moon" size={12} color={darkMode ? colors.primary : '#B19CD9'} />
-            <Text style={{ color: darkMode ? colors.text.primary : '#E6E6FA', fontWeight: 'bold', fontSize: 12 }}>{businessInfo?.texts?.closedBannerShort || 'MODO PRE-ORDEN 🌙'}</Text>
+            <Text style={{ color: darkMode ? colors.text.primary : '#E6E6FA', fontWeight: 'bold', fontSize: 12 }}>{businessInfo?.texts?.closedBannerShort || ''}</Text>
           </View>
         )}
 

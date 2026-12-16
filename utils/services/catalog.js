@@ -176,14 +176,14 @@ export const fetchBusinessInfo = async () => {
     const data = await fetchWholeData(false, false);
     if (!data) {
       return {
-        name: 'D´Sicario',
-        phone: '809-000-0000',
-        email: 'hairoman28@gmail.com',
-        address: 'Calle diagonal 1ra. no. 29, Santo Tomas De Aquino',
+        name: '',
+        phone: '',
+        email: '',
+        address: '',
         logo: null, appLink: null, closed: false,
-        currencies: ['DOP', 'USD', 'EUR', 'COP', 'MXN'],
+        currencies: ['DOP'],
         deliveryCostPerKm: 50, expressPerKm: 30,
-        paymentMethods: ['Efectivo', 'Tarjeta'],
+        paymentMethods: [],
         paymentNotes: {}, generalPaymentNote: ''
       };
     }
@@ -224,10 +224,10 @@ export const fetchBusinessInfo = async () => {
           try { return JSON.parse(getRobustProp(b, 'TextosNegocio') || '{}'); }
           catch (e) { return {}; }
         })(),
-        name:    getRobustProp(b, 'NombreLocal') || 'D´Sicario',
+        name:    getRobustProp(b, 'NombreLocal') || '',
         phone:   getRobustProp(b, 'TelefonoLocal') || '809-000-0000',
-        email:   getRobustProp(b, 'EmailLocal') || 'ventas@dsicario.com',
-        address: getRobustProp(b, 'DireccionLocal') || 'República Dominicana',
+        email:   getRobustProp(b, 'EmailLocal') || '',
+        address: getRobustProp(b, 'DireccionLocal') || '',
         logo:    getRobustProp(b, 'Logo') || null,
         appLink: getRobustProp(b, 'Link App') || null,
         closed:  (['true', 'si', 'sí', '1', 'yes', 'true'].includes(String(getRobustProp(b, 'Cerrado?') || getRobustProp(b, 'cerrado?') || '').toLowerCase().trim()) || getRobustProp(b, 'Cerrado?') === true),
@@ -238,7 +238,7 @@ export const fetchBusinessInfo = async () => {
         })(),
         aperturaManual: ['true', 'si', 'sí', '1', 'yes'].includes(String(getRobustProp(b, 'AperturaManual') || '').toLowerCase().trim()) || getRobustProp(b, 'AperturaManual') === true,
         // Nuevos campos de configuración
-        currencies: (getRobustProp(b, 'Monedas') || 'DOP, USD, EUR, COP, MXN').split(',').map(s => s.trim()),
+        currencies: (getRobustProp(b, 'Monedas') || 'DOP').split(',').map(s => s.trim()),
         deliveryCostPerKm: parseFloat(getRobustProp(b, 'CostoEnvioBase')) || 50,
         expressPerKm: parseFloat(getRobustProp(b, 'CostoEnvioExpress')) || 30,
         deliveryMaxRadius: parseFloat(getRobustProp(b, 'RadioEntregaMax')) || 15, // km
@@ -267,22 +267,25 @@ export const fetchBusinessInfo = async () => {
         taxRate: parseFloat(getRobustProp(b, 'PorcentajeImpuesto') || '18'),
         taxEnabled: String(getRobustProp(b, 'ImpuestoHabilitado') || 'true').toLowerCase() === 'true',
         taxInclusive: String(getRobustProp(b, 'ImpuestoIncluido') || 'false').toLowerCase() === 'true',
+        // Tasas de cambio del servidor (JSON en TasasCambio): ningun
+        // valor anclado en el aparato manda sobre este dato.
+        exchangeRates: (() => { try { return JSON.parse(getRobustProp(b, 'TasasCambio') || '{}'); } catch (e) { return {}; } })(),
       };
     }
     
     // Fallback completo para evitar undefined
     return {
-      name: 'D´Sicario',
-      phone: '809-000-0000',
-      email: 'hairoman28@gmail.com',
-      address: 'Calle diagonal 1ra. no. 29, Santo Tomas De Aquino',
+      name: '',
+      phone: '',
+      email: '',
+      address: '',
       logo: null,
       appLink: null,
       closed: false,
-      currencies: ['DOP', 'USD', 'EUR', 'COP', 'MXN'],
+      currencies: ['DOP'],
       deliveryCostPerKm: 50,
       expressPerKm: 30,
-      paymentMethods: ['Efectivo', 'Tarjeta'],
+      paymentMethods: [],
       paymentNotes: {},
       generalPaymentNote: '',
       taxName: 'ITBIS',
@@ -293,9 +296,9 @@ export const fetchBusinessInfo = async () => {
   } catch (error) {
     console.warn('[API] Info del negocio sin respuesta (se usa caché):', error?.message || error);
     return {
-      name: 'D´Sicario',
+      name: '',
       closed: false,
-      paymentMethods: ['Efectivo', 'Tarjeta']
+      paymentMethods: []
     };
   }
 };
@@ -325,6 +328,7 @@ export const saveBusinessInfo = async (info) => {
         // R12: los textos visibles del negocio viven en esta columna;
         // sin escribirla aqui, lo editado en la app nunca persiste.
         'TextosNegocio': JSON.stringify(info.texts || {}),
+        'TasasCambio': info.exchangeRates !== undefined ? JSON.stringify(info.exchangeRates || {}) : undefined,
         'NombreImpuesto': info.taxName || 'ITBIS',
         'PorcentajeImpuesto': String(info.taxRate ?? 18),
         'ImpuestoHabilitado': info.taxEnabled !== false ? 'TRUE' : 'FALSE',

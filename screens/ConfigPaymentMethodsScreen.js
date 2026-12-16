@@ -95,7 +95,7 @@ const ConfigPaymentMethodsScreen = () => {
   const [tempTransfer, setTempTransfer] = useState({ Banco: '', No_Cuenta: '', Titular: '' });
 
   useEffect(() => {
-    setTempPaymentMethods(businessInfo?.paymentMethods || ['Efectivo', 'Tarjeta']);
+    setTempPaymentMethods(businessInfo?.paymentMethods || []);
     setTempPaymentNotes(businessInfo?.paymentNotes || {});
     setTempPaymentNote(businessInfo?.generalPaymentNote || '');
   }, [businessInfo]);

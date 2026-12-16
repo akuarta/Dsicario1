@@ -490,7 +490,7 @@ const OrderCenterScreen = ({ navigation }) => {
           <FontAwesome5 name="arrow-left" size={20} color="#FFF" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>
-          {isStaff ? (txt.centerStaffTitle || 'Central de Pedidos') : (txt.centerClientTitle || 'Mis Pedidos Activos')}
+          {isStaff ? (txt.centerStaffTitle || '') : (txt.centerClientTitle || '')}
         </Text>
         <TouchableOpacity onPress={syncAllData}>
           <FontAwesome5 name="sync" size={18} color="#FFF" />

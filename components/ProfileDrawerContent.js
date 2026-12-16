@@ -107,8 +107,8 @@ const ProfileDrawerContent = (props) => {
     } catch (e) {
       console.warn('[DRAWER] Disponible_Trabajo:', e?.message || e);
       showAlert(
-        businessInfo?.texts?.drawerWorkErrorTitle || 'Error',
-        businessInfo?.texts?.drawerWorkError || 'No se pudo cambiar tu estado. Revisa la conexión.'
+        businessInfo?.texts?.drawerWorkErrorTitle || '',
+        businessInfo?.texts?.drawerWorkError || ''
       );
     } finally {
       setIsSavingWork(false);
@@ -158,21 +158,21 @@ const ProfileDrawerContent = (props) => {
     // --- SECCIÓN CLIENTE (PARA TODOS O SI ESTÁ EN MODO CLIENTE) ---
     {
       id: 10,
-      title: businessInfo?.texts?.drawerCenter || 'Centro de Pedidos',
+      title: businessInfo?.texts?.drawerCenter || '',
       icon: 'map-marked-alt',
       onPress: () => navigate('PedidosTab'),
       visible: (isAdmin || isCocina || isDelivery) && !isClientMode,
     },
     {
       id: 1,
-      title: businessInfo?.texts?.drawerBuy || 'Comprar / Menú',
+      title: businessInfo?.texts?.drawerBuy || '',
       icon: 'store',
       onPress: () => navigate('InicioTab'),
       visible: isClientMode || !isStaff || isAdmin
     },
     {
       id: 13,
-      title: businessInfo?.texts?.drawerCart || 'Mi Carrito',
+      title: businessInfo?.texts?.drawerCart || '',
       icon: 'shopping-cart',
       onPress: () => navigate('CarritoTab'),
       showBadge: totalItems > 0,
@@ -181,34 +181,34 @@ const ProfileDrawerContent = (props) => {
     },
     {
       id: 2,
-      title: businessInfo?.texts?.drawerHistory || 'Historial de Compras',
+      title: businessInfo?.texts?.drawerHistory || '',
       icon: 'history',
       onPress: () => navigate('Historial'),
       visible: isClientMode || !isStaff
     },
     {
       id: 3,
-      title: businessInfo?.texts?.drawerFavorites || 'Favoritos',
+      title: businessInfo?.texts?.drawerFavorites || '',
       icon: 'heart',
       onPress: () => navigate('Favoritos'),
       visible: isClientMode || !isStaff
     },
     {
       id: 4,
-      title: businessInfo?.texts?.drawerInventory || 'Inventario Inteligente',
+      title: businessInfo?.texts?.drawerInventory || '',
       icon: 'boxes',
       onPress: () => navigateDirect('Inventory'),
       visible: isAdmin
     },
     {
       id: 5,
-      title: businessInfo?.texts?.drawerSettings || 'Configuraciones',
+      title: businessInfo?.texts?.drawerSettings || '',
       icon: 'cog',
       onPress: () => navigate('Configuracion'),
     },
     {
       id: 6,
-      title: businessInfo?.texts?.drawerClearCart || 'Vaciar Carrito',
+      title: businessInfo?.texts?.drawerClearCart || '',
       icon: 'trash',
       onPress: handleClearCart,
       isDestructive: true,
@@ -216,7 +216,7 @@ const ProfileDrawerContent = (props) => {
     },
     {
       id: 7,
-      title: businessInfo?.texts?.drawerAbout || 'Acerca de',
+      title: businessInfo?.texts?.drawerAbout || '',
       icon: 'info-circle',
       onPress: () => showAlert('DSicario v1.0', 'Aplicación de e-commerce desarrollada con React Native\n\n© 2024 DSicario'),
     },
@@ -393,8 +393,8 @@ const ProfileDrawerContent = (props) => {
               <FontAwesome5 name="store" size={15} color="#FFF" style={{ marginRight: 8 }} />
               <Text style={{ color: '#FFF', fontWeight: '800', fontSize: 13, flexShrink: 1 }}>
                 {isOpenNow
-                  ? (businessInfo?.texts?.estadoAbierto || 'Estado: ABIERTO')
-                  : (businessInfo?.texts?.estadoCerrado || 'Estado: CERRADO')}
+                  ? (businessInfo?.texts?.estadoAbierto || '')
+                  : (businessInfo?.texts?.estadoCerrado || '')}
               </Text>
               {isSavingOpen ? (
                 <ActivityIndicator size="small" color="#FFF" style={{ marginLeft: 8 }} />
@@ -457,12 +457,12 @@ const ProfileDrawerContent = (props) => {
               </View>
               <View style={{ flexShrink: 1 }}>
                 <Text style={styles.modeText}>
-                  {businessInfo?.texts?.drawerAvailable || 'DISPONIBLE'}
+                  {businessInfo?.texts?.drawerAvailable || ''}
                 </Text>
                 <Text style={styles.modeSub}>
                   {disponibleTrabajo
-                    ? (businessInfo?.texts?.drawerAvailableOn || 'Tomando tareas')
-                    : (businessInfo?.texts?.drawerAvailableOff || 'No estás tomando tareas')}
+                    ? (businessInfo?.texts?.drawerAvailableOn || '')
+                    : (businessInfo?.texts?.drawerAvailableOff || '')}
                 </Text>
               </View>
             </View>
@@ -579,7 +579,7 @@ const ProfileDrawerContent = (props) => {
           }}
         >
           <FontAwesome5 name="sign-out-alt" size={20} color={colors.text?.secondary || '#666'} style={{ marginRight: 16 }} />
-          <Text style={[styles.menuItemTitle, { color: colors.text?.secondary || '#666' }]}>{businessInfo?.texts?.drawerLogout || 'Cerrar Sesión'}</Text>
+          <Text style={[styles.menuItemTitle, { color: colors.text?.secondary || '#666' }]}>{businessInfo?.texts?.drawerLogout || ''}</Text>
         </TouchableOpacity>
       </ScrollView>
 

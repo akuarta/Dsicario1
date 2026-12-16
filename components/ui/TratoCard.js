@@ -24,19 +24,19 @@ const TratoCard = ({ item }) => {
   const tratoId = String(item?.ID_Trato || item?.id_trato || item?.ID_Pedido || item?.id || item?.ID_Orden || '');
   const st = String(item?.estado || item?.Estado || '').toLowerCase();
   const labels = {
-    proposal: txt.tratoProposal || 'En negociación',
-    propuesta: txt.tratoProposal || 'En negociación',
-    rejected: txt.tratoRejected || 'Rechazado',
-    rechazado: txt.tratoRejected || 'Rechazado',
-    cancelled: txt.tratoCancelled || 'Cancelado',
-    cancelado: txt.tratoCancelled || 'Cancelado',
-    cancelado_cliente: txt.tratoCancelled || 'Cancelado',
-    accepted: txt.tratoAccepted || 'Esperando el pedido',
-    aceptado: txt.tratoAccepted || 'Esperando el pedido',
-    borrador: txt.tratoDraft || 'Borrador',
-    vencido: txt.tratoExpired || 'Vencido',
-    pending: txt.tratoPending || 'Pendiente',
-    pendiente: txt.tratoPending || 'Pendiente',
+    proposal: txt.tratoProposal || '',
+    propuesta: txt.tratoProposal || '',
+    rejected: txt.tratoRejected || '',
+    rechazado: txt.tratoRejected || '',
+    cancelled: txt.tratoCancelled || '',
+    cancelado: txt.tratoCancelled || '',
+    cancelado_cliente: txt.tratoCancelled || '',
+    accepted: txt.tratoAccepted || '',
+    aceptado: txt.tratoAccepted || '',
+    borrador: txt.tratoDraft || '',
+    vencido: txt.tratoExpired || '',
+    pending: txt.tratoPending || '',
+    pendiente: txt.tratoPending || '',
   };
   const label = labels[st] || item?.estado_original || 'Trato';
   const isBad = st.includes('rechaz') || st.includes('cancel') || st === 'vencido';

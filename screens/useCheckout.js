@@ -37,7 +37,7 @@ export function useCheckout({ navigation, route }) {
   const { user, username, email, userId, metodosPago } = useUser();
   const { syncAllData } = useDataSync();
 
-  const availablePaymentMethods = businessInfo?.paymentMethods || ['Efectivo', 'Tarjeta'];
+  const availablePaymentMethods = businessInfo?.paymentMethods || [];
 
   const [clientName, setClientName] = useState('');
   const [clientPhone, setClientPhone] = useState('');
@@ -816,8 +816,8 @@ export function useCheckout({ navigation, route }) {
     try {
       const orderData = {
         tipo, idorden: currentOrderId, fecha: new Date().toLocaleDateString(), hora: new Date().toLocaleTimeString(),
-        NombreLocal: businessInfo?.name || 'D\'Sicario', DireccionLocal: businessInfo?.address || 'República Dominicana',
-        EmailLocal: businessInfo?.email || 'hairoman28@gmail.com', TelefonoLocal: businessInfo?.phone || '809-000-0000',
+        NombreLocal: businessInfo?.name || '', DireccionLocal: businessInfo?.address || '',
+        EmailLocal: businessInfo?.email || '', TelefonoLocal: businessInfo?.phone || '',
         logo: businessInfo?.logo, Cliente: username || 'Invitado', EmailUser: email || 'n/a', metodo: paymentType,
         items: cart.map(item => ({ 'Detalle': item.nombre, 'Cant': item.quantity, 'Precio': item.precio, 'Total': (item.precio * item.quantity).toFixed(2) })),
         Subtotal: subtotal.toFixed(2), ITBIS: itbis.toFixed(2), Descuento: totalDiscount.toFixed(2), Propina: propina.toFixed(2), CostoEnvio: costoEnvioCalculado.toFixed(2), Total: finalTotal.toFixed(2),

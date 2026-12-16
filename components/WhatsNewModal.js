@@ -56,17 +56,17 @@ const WhatsNewModal = () => {
             <FontAwesome5 name="rocket" size={26} color="#FFF" />
           </View>
           <Text style={[styles.title, { color: colors.text.primary }]}>
-            {`${txt.whatsNewTitle || 'Novedades'} v${info.version}`}
+            {`${txt.whatsNewTitle || ''} v${info.version}`}
           </Text>
           <ScrollView style={styles.notesScroll} showsVerticalScrollIndicator={false}>
             <Text style={[styles.notes, { color: colors.text.secondary }]}>
-              {info.notes || txt.whatsNewFallback || 'Esta actualización incluye mejoras y correcciones para DSicario.'}
+              {info.notes || txt.whatsNewFallback || ''}
             </Text>
           </ScrollView>
           <AppButton
             variant="primary"
             solid
-            title={txt.whatsNewButton || 'Entendido'}
+            title={txt.whatsNewButton || ''}
             onPress={close}
             style={{ marginTop: spacing.md, alignSelf: 'stretch' }}
           />

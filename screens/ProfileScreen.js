@@ -34,7 +34,7 @@ const ProfileScreen = ({ navigation }) => {
   const totalItems = getTotalItems();
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
-  const isOwner = email?.toLowerCase()?.trim() === 'hairoman28@gmail.com';
+  const isOwner = role?.toLowerCase() === 'owner';
   const isStaff = !!(role && (
     role.toLowerCase().includes('admin') || 
     role.toLowerCase().includes('cocina') || 

@@ -25,6 +25,7 @@ import {
 import { getSupabaseClient, STATUS_MAP, apiCache } from '../utils/apiCore';
 import { useUser, UserContext } from './UserContext';
 import { useAuth } from './AuthContext';
+import { CONFIG } from '../constants/Config';
 
 // Context para productos
 export const ProductsContext = createContext();
@@ -388,18 +389,45 @@ export const CartProvider = ({ children }) => {
     init();
   }, []);
 
+  // La ubicacion del local es dato del servidor (Principal): al cargar
+  // businessInfo se refleja en CONFIG para que mapas y rutas usen la
+  // del servidor (el valor de Config queda solo como respaldo inicial).
+  const syncStoreLocation = (info) => {
+    const loc = info?.location;
+    if (loc && Number.isFinite(loc.latitude) && Number.isFinite(loc.longitude)) {
+      CONFIG.STORE_LOCATION.latitude = loc.latitude;
+      CONFIG.STORE_LOCATION.longitude = loc.longitude;
+    }
+  };
+
   const refreshBusiness = async () => {
     try {
       const info = await fetchBusinessInfo();
       if (info) {
         setBusinessInfo(info);
+        syncStoreLocation(info);
         await AsyncStorage.setItem('@dsicario_business_cache', JSON.stringify(info));
       }
     } catch (e) {}
   };
 
+  // Tasas de cambio del servidor (Principal.TasasCambio): mandan sobre
+  // las guardadas en el aparato en cuanto llegan.
+  const lastServerRatesRef = useRef('');
+  useEffect(() => {
+    const rates = businessInfo?.exchangeRates;
+    if (rates && typeof rates === 'object' && !Array.isArray(rates) && Object.keys(rates).length > 0) {
+      const ser = JSON.stringify(rates);
+      if (ser !== lastServerRatesRef.current) {
+        lastServerRatesRef.current = ser;
+        setExchangeRates(rates);
+      }
+    }
+  }, [businessInfo?.exchangeRates]);
+
   const updateBusinessInfo = async (newInfo) => {
     setBusinessInfo(newInfo);
+    syncStoreLocation(newInfo);
     await AsyncStorage.setItem('@dsicario_business_cache', JSON.stringify(newInfo));
   };
 

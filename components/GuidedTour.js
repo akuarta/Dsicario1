@@ -389,7 +389,7 @@ const GuidedTour = () => {
           {canSkip ? (
             <TouchableOpacity onPress={handleSkip} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <Text style={[styles.skip, { color: colors.text.secondary }]}>
-                {txt.tourSkip || 'Saltar'}
+                {txt.tourSkip || ''}
               </Text>
             </TouchableOpacity>
           ) : (
@@ -423,13 +423,13 @@ const GuidedTour = () => {
               accessibilityRole="button"
             >
               <Text style={[styles.backText, { color: colors.text.primary }]}>
-                {txt.tourBack || 'Atrás'}
+                {txt.tourBack || ''}
               </Text>
             </TouchableOpacity>
           ) : <View />}
           {step.interact ? (
             <Text style={[styles.interactHint, { color: colors.primary }]}>
-              {txt.tourInteractHint || 'Toca el control iluminado para continuar'}
+              {txt.tourInteractHint || ''}
             </Text>
           ) : (
             <TouchableOpacity
@@ -438,7 +438,7 @@ const GuidedTour = () => {
               accessibilityRole="button"
             >
               <Text style={styles.nextText}>
-                {isLast ? (txt.tourDone || 'Listo') : (txt.tourNext || 'Siguiente')}
+                {isLast ? (txt.tourDone || '') : (txt.tourNext || '')}
               </Text>
             </TouchableOpacity>
           )}

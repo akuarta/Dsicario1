@@ -291,7 +291,7 @@ const KitchenScreen = ({ navigation }) => {
         >
           <Ionicons name="menu" size={26} color={colors.text.primary} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>{txt.kitchenTitle || '🍳 Monitor de Cocina'}</Text>
+        <Text style={styles.headerTitle}>{txt.kitchenTitle || ''}</Text>
         <TouchableOpacity onPress={() => {
             showAlert('Cerrar Sesión', '¿Estás seguro de que quieres salir?', [
               { text: 'Cancelar', style: 'cancel' },
@@ -333,7 +333,7 @@ const KitchenScreen = ({ navigation }) => {
       </View>
       <ScrollView contentContainerStyle={styles.listContainer} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />}>
         <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: colors.primary }]}>{(txt.kitchenActiveTitle || '🔥 COMANDAS ACTIVAS')} ({activeOrders.length})</Text>
+          <Text style={[styles.sectionTitle, { color: colors.primary }]}>{(txt.kitchenActiveTitle || '')} ({activeOrders.length})</Text>
         </View>
         <View style={styles.gridContainer}>
           {activeOrders.map(item => <View key={item.id} style={styles.gridItem}>{renderOrderItem({ item })}</View>)}
