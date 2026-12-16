@@ -347,12 +347,13 @@ export const CartProvider = ({ children }) => {
 
   useEffect(() => {
     const init = async () => {
-      const [savedAllCarts, savedBusiness, savedStaffMode, savedRates, savedPaymentType] = await Promise.all([
+      const [savedAllCarts, savedBusiness, savedStaffMode, savedRates, savedPaymentType, savedProfile] = await Promise.all([
         AsyncStorage.getItem('@dsicario_all_carts'),
         AsyncStorage.getItem('@dsicario_business_cache'),
         AsyncStorage.getItem('@dsicario_staff_mode'),
         AsyncStorage.getItem('@dsicario_exchange_rates'),
-        AsyncStorage.getItem('@dsicario_payment_type')
+        AsyncStorage.getItem('@dsicario_payment_type'),
+        AsyncStorage.getItem('@dsicario_user_profile')
       ]);
 
       if (savedAllCarts) {
@@ -373,11 +374,22 @@ export const CartProvider = ({ children }) => {
 
       if (savedBusiness) setBusinessInfo(JSON.parse(savedBusiness));
       if (savedStaffMode) setActiveStaffModeState(savedStaffMode || null);
-      // R5: el modo de empleado guardado en el aparato NO se hereda a
-      // otra cuenta. Si el rol confirmado no es staff, se limpia.
-      const rolStaff = ['admin', 'owner', 'administrador', 'cocina', 'cosina', 'mesero', 'delivery', 'repartidor']
-        .includes(String(role || '').trim().toLowerCase());
-      if (!rolStaff) {
+      // R5 persistencia: el modo de empleado guardado se restaura tal
+      // cual al arrancar. La validacion anti-herencia se hace contra el
+      // rol del PERFIL persistido (misma fuente que UserContext carga),
+      // nunca contra el estado en memoria: al montar, `role` aun es el
+      // valor inicial 'Cliente' y comparar contra el borraba el modo
+      // guardado en cada arranque en frio (perdida de persistencia).
+      // Solo se limpia si el perfil dice un rol conocido NO staff; si
+      // no hay perfil, el efecto de rol confirmado (abajo) valida cuando
+      // la sesion y el rol reales lleguen.
+      let rolPerfil = null;
+      try { rolPerfil = savedProfile ? (JSON.parse(savedProfile)?.role || null) : null; } catch (e) {}
+      const rolStaffPerfil = rolPerfil
+        ? ['admin', 'owner', 'administrador', 'cocina', 'cosina', 'mesero', 'delivery', 'repartidor']
+            .includes(String(rolPerfil).trim().toLowerCase())
+        : null;
+      if (rolStaffPerfil === false) {
         setActiveStaffModeState(null);
         AsyncStorage.setItem('@dsicario_staff_mode', '').catch(() => {});
       }
@@ -449,13 +461,19 @@ export const CartProvider = ({ children }) => {
     AsyncStorage.setItem('@dsicario_payment_type', paymentType).catch(console.warn);
   }, [paymentType, isLoaded]);
 
+  // Solo limpiar en un logout REAL (habia sesion y dejo de haberla).
+  // El `user` null transitorio del arranque (Firebase aun resolviendo)
+  // no debe borrar de memoria el modo/carrito restaurados del
+  // almacenamiento: eso era otra perdida de persistencia al abrir.
+  const prevUserRef = useRef(null);
   useEffect(() => {
-    if (!user && isLoaded) {
+    if (!user && isLoaded && prevUserRef.current) {
       setAllCarts({ default: [] });
       setWaiterActiveSession(null);
       setActiveStaffModeState(null);
       setPaymentType('Efectivo');
     }
+    prevUserRef.current = user;
   }, [user, isLoaded]);
 
   const addToCart = (product) => {
