@@ -180,7 +180,14 @@ Deno.serve(async (req) => {
     // usuarios (leido aqui, del servidor). La llave de servicio solo
     // la usan llamadas internas del sistema (pruebas/operacion).
     const authz = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
-    if (authz !== SERVICE_KEY) {
+    let isServiceCaller = authz === SERVICE_KEY;
+    if (!isServiceCaller && authz.split('.').length === 3) {
+      try {
+        const p = JSON.parse(new TextDecoder().decode(b64urlToBytes(authz.split('.')[1]))) as Record<string, unknown>;
+        isServiceCaller = p?.role === 'service_role';
+      } catch { isServiceCaller = false; }
+    }
+    if (!isServiceCaller) {
       const fbToken = String(body?.firebase_token ?? body?.token ?? '');
       if (!fbToken) return fail('falta token de sesion', 401);
       let claims: { email: string; uid: string };
