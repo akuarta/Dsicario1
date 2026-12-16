@@ -138,7 +138,10 @@ const ProductListScreen = ({ navigation, route, mode = 'explorar' }) => {
   // Pre-orden por PESTAÑA o por estado cerrado: al agregar todo se
   // marca [PRE] y el checkout va como pre-orden.
   const isPreOrderMode = isPreorderTab || isBusinessClosedNow;
-  const isClientBlocked = isBusinessClosedNow && !isPreorderTab && !isStaff;
+  // Bloqueo por MODO, no por rol: en modo cliente (aunque sea el Owner
+  // en modo cliente) Inicio/Explorar se bloquean; en modo personal o
+  // editor nunca (el staff sigue viendo el catalogo para trabajar).
+  const isClientBlocked = isBusinessClosedNow && !isPreorderTab && !activeStaffMode && !isEditorMode;
   const isInicio = mode === 'inicio' || route.params?.mode === 'inicio';
   const isExplorar = mode === 'explorar' || route.params?.mode === 'explorar';
   const isWaiterWorkFlow = isWaiterMode && !!activeWaiterSession?.cliente;
