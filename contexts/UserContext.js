@@ -262,7 +262,12 @@ export const UserProvider = ({ children }) => {
         setFotoUrl(profile.fotoUrl || user?.photoURL || '');
         // Primera entrada con Google: guardar su foto de la cuenta en la
         // fila del servidor (una vez) para que se vea en todas partes.
-        if (!profile.fotoUrl && user?.photoURL) {
+        // Foto de la cuenta de Google como DATO dinamico del servidor:
+        // si no hay foto guardada, o la guardada vino de Google y ya
+        // cambio alla, se actualiza aqui sola. Una foto personalizada
+        // subida (Storage) nunca se pisa.
+        const storedFromGoogle = /googleusercontent\.com/.test(profile.fotoUrl || '');
+        if (user?.photoURL && (!profile.fotoUrl || (storedFromGoogle && user.photoURL !== profile.fotoUrl))) {
           saveUser({ email: cleanAuthEmail, username: profile.nombre || username, role: finalRole, Foto_URL: user.photoURL }).catch(() => {});
         }
         
