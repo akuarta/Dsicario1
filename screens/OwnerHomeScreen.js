@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   RefreshControl,
   Platform,
+  Image,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
@@ -214,6 +215,7 @@ const OwnerHomeScreen = ({ navigation }) => {
       const comisionActiva = parseOnline(u['Comision_Activa'] ?? u.comision_activa ?? u.Comision_Activa);
       const comisionPctRaw = parseFloat(u['Comision_Porcentaje'] ?? u.comision_porcentaje ?? u.Comision_Porcentaje);
       const comisionPct = Number.isFinite(comisionPctRaw) ? Math.min(100, Math.max(0, comisionPctRaw)) : 0;
+      const fotoUrl = String(u['Foto_URL'] || u.foto_url || u.FotoUrl || '').trim();
       const prev = byKey.get(key);
       if (prev) {
         prev.online = prev.online || online;
@@ -222,6 +224,7 @@ const OwnerHomeScreen = ({ navigation }) => {
         prev.activo = prev.activo || activo;
         if (propinaPref === 'generalizada') prev.propinaPref = 'generalizada';
         if (comisionActiva) { prev.comisionActiva = true; prev.comisionPct = comisionPct; }
+        if (!prev.fotoUrl && fotoUrl) prev.fotoUrl = fotoUrl;
         continue;
       }
       byKey.set(key, {
@@ -239,6 +242,7 @@ const OwnerHomeScreen = ({ navigation }) => {
         propinaPref,
         comisionActiva,
         comisionPct,
+        fotoUrl,
       });
     }
 
@@ -533,9 +537,13 @@ const OwnerHomeScreen = ({ navigation }) => {
         onPress={() => setExpanded((prev) => ({ ...prev, [emp.key]: !prev[emp.key] }))}
         style={[styles.card, emp.slow && styles.cardSlow]}
       >
-        <View style={[styles.avatar, { backgroundColor: ROLE_COLOR[emp.kind] || '#666' }]}>
-          <Text style={styles.avatarText}>{initials}</Text>
-        </View>
+        {emp.fotoUrl ? (
+          <Image source={{ uri: emp.fotoUrl }} style={styles.avatar} resizeMode="cover" />
+        ) : (
+          <View style={[styles.avatar, { backgroundColor: ROLE_COLOR[emp.kind] || '#666' }]}>
+            <Text style={styles.avatarText}>{initials}</Text>
+          </View>
+        )}
         <View style={styles.cardMain}>
           <View style={styles.nameRow}>
             <Text style={styles.empName} numberOfLines={1}>{emp.name}</Text>

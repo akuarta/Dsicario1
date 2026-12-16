@@ -260,6 +260,11 @@ export const UserProvider = ({ children }) => {
         setMetodosPago(profile.metodos_pago || '');
         setDisponibleTrabajoState(profile.disponibleTrabajo === true);
         setFotoUrl(profile.fotoUrl || user?.photoURL || '');
+        // Primera entrada con Google: guardar su foto de la cuenta en la
+        // fila del servidor (una vez) para que se vea en todas partes.
+        if (!profile.fotoUrl && user?.photoURL) {
+          saveUser({ email: cleanAuthEmail, username: profile.nombre || username, role: finalRole, Foto_URL: user.photoURL }).catch(() => {});
+        }
         
         if (!profile.userTypeId) {
           let prefix = 'CLN';
