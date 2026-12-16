@@ -242,6 +242,13 @@ Deno.serve(async (req) => {
     const gasPedRows = await gasGet('Pedidos');
     const propGas = gasPedRows.find((r) => eqVal(r.ID_Pedido ?? r.id_pedido, orderId)) ?? null;
     if (!propSb && !propGas) {
+      if (!approved) {
+        // Rechazo sin propuesta: igual queda constancia en el servidor
+        // y la transferencia sale de pendientes (sin tocar ningun pedido).
+        await markTransfer('RECHAZADO', 'NO', 'rechazada');
+        await sbSend('PATCH', `tratos?id_pedido=eq.${encodeURIComponent(orderId)}`, { estado: 'cancelado' }).catch(() => null);
+        return json({ success: true, approved: false, message: 'Transferencia rechazada; pedido no formalizado' });
+      }
       return fail('Propuesta no encontrada; no se formaliza sin items');
     }
     const src = lowMap((propSb ?? propGas ?? {}) as Record<string, unknown>);
