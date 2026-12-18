@@ -354,7 +354,11 @@ const ProductEditorScreen = ({ navigation, route }) => {
   };
 
   const handleAddIngredientToRecipe = (item) => {
-    const exists = recipeIngredients.find(ing => ing.ingredientName === item.nombre);
+    // La receta guarda el USO (no la marca): asi el descuento sale
+    // del grupo completo aunque cambien marca, calidad, tamano o
+    // precio. Cada insumo conserva su costo para logistica/compras.
+    const ingredientName = String(item.uso || '').trim() || item.nombre;
+    const exists = recipeIngredients.find(ing => ing.ingredientName === ingredientName);
     if (exists) {
       showAlert('Aviso', 'Este ingrediente ya está en la receta');
       return;
@@ -363,7 +367,7 @@ const ProductEditorScreen = ({ navigation, route }) => {
     const newIngredient = {
       idProducto: formData.id,
       productName: formData.nombre,
-      ingredientName: item.nombre,
+      ingredientName,
       quantity: '1',
       unit: item.tipoPorcion || item.tipoMedida || 'und'
     };
@@ -1019,14 +1023,14 @@ const ProductEditorScreen = ({ navigation, route }) => {
 
               <View>
                 {almacenItems
-                  .filter(item => item.nombre && item.nombre.toLowerCase().includes(searchAlmacen.toLowerCase()))
+                  .filter(item => item.nombre && (item.nombre.toLowerCase().includes(searchAlmacen.toLowerCase()) || String(item.uso || '').toLowerCase().includes(searchAlmacen.toLowerCase())))
                   .map((item, idx) => (
-                    <TouchableOpacity 
-                      key={idx} 
+                    <TouchableOpacity
+                      key={idx}
                       style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 12, borderBottomWidth: 1, borderBottomColor: colors.border }}
                       onPress={() => handleAddIngredientToRecipe(item)}
                     >
-                      <Text style={{ color: colors.text.primary }}>{item.nombre} ({item.tipoPorcion || item.tipoMedida || 'und'})</Text>
+                      <Text style={{ color: colors.text.primary }}>{item.nombre}{item.uso ? ` · Uso: ${item.uso}` : ''} ({item.tipoPorcion || item.tipoMedida || 'und'})</Text>
                       <FontAwesome5 name="plus-circle" size={20} color={colors.primary} />
                     </TouchableOpacity>
                   ))}

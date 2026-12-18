@@ -27,12 +27,14 @@ import { getThemeColors, spacing, typography, borders, shadows } from '../theme/
 import { showAlert } from '../utils/showAlert';
 import GlassPanel from '../components/GlassPanel';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { 
-  fetchAlmacen, 
-  updateAlmacenItem, 
+import {
+  fetchAlmacen,
+  updateAlmacenItem,
   addAlmacenItem,
   fetchRecetas,
-  formatPrice
+  formatPrice,
+  resolveUsoGroup,
+  itemStockPool
 } from '../utils/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useUser } from '../contexts/UserContext';
@@ -538,9 +540,9 @@ const InventoryScreen = ({ navigation }) => {
       const ingName = String(ing['ingrediente'] || ing['Ingrediente'] || '').trim().toLowerCase();
       const qty = parseFloat(ing['cant. pocion'] || ing['Cantidad'] || ing['cantidad']) || 0;
       if (!ingName || qty <= 0) continue;
-      const alm = inventory.find(a => String(a.nombre || '').trim().toLowerCase() === ingName);
-      if (!alm) return null;
-      const avail = alm.cantidadPorciones > 0 ? alm.cantidadPorciones : alm.stockActual;
+      const grupo = resolveUsoGroup(inventory, ingName);
+      if (!grupo.length) return null;
+      const avail = grupo.reduce((s, a) => s + itemStockPool(a), 0);
       const units = Math.floor(avail / qty);
       if (units < min) min = units;
     }

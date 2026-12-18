@@ -2,7 +2,7 @@ import { CONFIG } from '../../constants/Config';
 import { ref } from 'firebase/storage';
 import { pendingUpdates, UPDATE_LOCK_MS, apiCache, API_TTL_MS, gasPost, fetchWholeData, STATUS_MAP, queueOfflineAction, resolveSheetData, getRobustProp, getNextId, apiState, purgeOrderFromAllDataCache, getOrderSaveMode, insertOrderIntoAllDataCache, fetchSheetRows } from '../apiCore';
 import { blacklistUser, setUserOnlineStatus } from './users';
-import { fetchAlmacen, updateAlmacenItem, fetchRecetas } from './inventory';
+import { fetchAlmacen, updateAlmacenItem, fetchRecetas, resolveUsoGroup, sortUsoFifo } from './inventory';
 import { geocodeAddress } from './geo';
 
 /**
@@ -329,29 +329,45 @@ export const processInventoryDeduction = async (orderId, knownItems = null) => {
         const amountPerUnit = parseFloat(getRobustProp(ing, 'cant. pocion') || getRobustProp(ing, 'Cantidad') || getRobustProp(ing, 'cantidad')) || 0;
         const total = amountPerUnit * quantity;
         if (!ingredientName || total <= 0) continue;
-        const key = ingredientName.toLowerCase();
+        const key = ingredientName.trim().toLowerCase().replace(/\s+/g, ' ');
         totals.set(key, (totals.get(key) || 0) + total);
       }
     }
 
+    // Descuento desde "Usado como": el ingrediente de la receta es
+    // un uso; se descuenta del grupo completo (todas las marcas con
+    // ese uso), primero el mas viejo (FIFO). Si el grupo no alcanza,
+    // se descuenta lo disponible del grupo y queda en fallos (sin
+    // marcar el pedido descontado): nada de numeros tapados en cero.
     for (const [key, totalToDeduct] of totals.entries()) {
-      const almacenItem = (almacen || []).find(a => String(a.nombre).toLowerCase().trim() === key);
-      if (!almacenItem) {
-        console.warn(`[INVENTARIO] Ingrediente "${key}" no encontrado en Almacen`);
+      const grupo = sortUsoFifo(resolveUsoGroup(almacen || [], key));
+      if (!grupo.length) {
+        console.warn(`[INVENTARIO] Uso/ingrediente "${key}" sin grupo en Almacen`);
         result.failed.push(key);
         continue;
       }
-      const usePorciones = (almacenItem.cantidadPorciones || 0) > 0;
-      const current = usePorciones ? almacenItem.cantidadPorciones : (almacenItem.stockActual || 0);
-      const next = Math.max(0, current - totalToDeduct);
-      const payload = usePorciones
-        ? { 'cant. porcion': next }
-        : { 'cant. en almacen': next, 'cant. de salida': (almacenItem.salidas || 0) + totalToDeduct };
-      const res = await updateAlmacenItem(almacenItem.id, payload);
-      if (res?.success) {
-        result.deducted.push({ id: almacenItem.id, nombre: almacenItem.nombre, cantidad: totalToDeduct });
-      } else {
-        result.failed.push(almacenItem.nombre);
+      let remaining = totalToDeduct;
+      for (const almacenItem of grupo) {
+        if (remaining <= 0) break;
+        const usePorciones = (almacenItem.cantidadPorciones || 0) > 0;
+        const current = usePorciones ? almacenItem.cantidadPorciones : (almacenItem.stockActual || 0);
+        if (!(current > 0)) continue;
+        const take = Math.min(current, remaining);
+        const next = current - take;
+        const payload = usePorciones
+          ? { 'cant. porcion': next }
+          : { 'cant. en almacen': next, 'cant. de salida': (almacenItem.salidas || 0) + take };
+        const res = await updateAlmacenItem(almacenItem.id, payload);
+        if (res?.success) {
+          result.deducted.push({ id: almacenItem.id, nombre: almacenItem.nombre, cantidad: take, uso: almacenItem.uso || key });
+          remaining -= take;
+        } else {
+          result.failed.push(almacenItem.nombre);
+        }
+      }
+      if (remaining > 0) {
+        console.warn(`[INVENTARIO] Grupo "${key}" insuficiente: faltan ${remaining}`);
+        result.failed.push(key);
       }
     }
 

@@ -36,12 +36,45 @@ export const fetchAlmacen = async () => {
         cantidadPorciones: parseFloat(getRobustProp(item, 'cant. porcion')) || 0,
         costoTotal: parseFloat(getRobustProp(item, 'Coste total')) || 0,
         stockMinimo: parseFloat(getRobustProp(item, 'Stock minimo')) || 0,
-        stockMaximo: parseFloat(getRobustProp(item, 'Stock maximo')) || 0
+        stockMaximo: parseFloat(getRobustProp(item, 'Stock maximo')) || 0,
+        fecha: getRobustProp(item, 'Fecha') || getRobustProp(item, 'fecha') || ''
       }));
   } catch (error) {
     console.warn('[API] Almacén sin respuesta (se usa caché):', error?.message || error);
     return [];
   }
+};
+
+// Descuento por "Usado como" (grupo global): la receta pide un uso
+// y el descuento sale de todas las marcas/versiones con ese uso.
+// Compatibilidad: si el ingrediente llega por nombre exacto de un
+// insumo con uso, se descuenta de su grupo completo.
+export const normUsoKey = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+export const resolveUsoGroup = (almacen, ingredientName) => {
+  const key = normUsoKey(ingredientName);
+  if (!key || !Array.isArray(almacen)) return [];
+  const byUso = almacen.filter(a => normUsoKey(a.uso) === key);
+  if (byUso.length) return byUso;
+  const exact = almacen.find(a => normUsoKey(a.nombre) === key);
+  if (!exact) return [];
+  const usoExacto = normUsoKey(exact.uso);
+  return usoExacto ? almacen.filter(a => normUsoKey(a.uso) === usoExacto) : [exact];
+};
+
+export const itemStockPool = (a) => (Number(a?.cantidadPorciones) > 0 ? Number(a.cantidadPorciones) : (Number(a?.stockActual) || 0));
+
+// FIFO: primero el mas viejo del grupo (fecha de registro si existe;
+// si no, el orden de registro tal como viene de Almacen).
+export const sortUsoFifo = (group) => {
+  const ts = (v) => { const t = Date.parse(v || ''); return Number.isFinite(t) ? t : null; };
+  return (group || []).map((a, idx) => ({ a, idx }))
+    .sort((x, y) => {
+      const tx = ts(x.a.fecha), ty = ts(y.a.fecha);
+      if (tx !== null && ty !== null && tx !== ty) return tx - ty;
+      return x.idx - y.idx;
+    })
+    .map(x => x.a);
 };
 
 /**
