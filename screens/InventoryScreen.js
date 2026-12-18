@@ -122,6 +122,16 @@ const InventoryScreen = ({ navigation }) => {
     else if (!(parseFloat(newItem.cantidadEmpaque) > 0)) cantEmpaqueRef.current?.focus();
     else costoEmpaqueRef.current?.focus();
   };
+  // Pie del desplegable de "Usado como": ＋ para agregar un uso nuevo
+  // (queda aplicado a este insumo y, al guardar, global para el grupo).
+  const agregarNuevoUso = () => {
+    const v = String(customValue || '').trim();
+    if (!v) return;
+    if (activePicker?.target === 'edit') setEditData(prev => ({ ...prev, uso: v }));
+    else setNewItem(prev => ({ ...prev, uso: v }));
+    setCustomValue('');
+    setActivePicker(null);
+  };
 
   const loadInventory = useCallback(async (showLoading = true) => {
     if (!isAdmin) return;
@@ -949,22 +959,13 @@ const InventoryScreen = ({ navigation }) => {
               <Text style={{ fontSize: 11, color: '#FF6B6B', fontWeight: 'bold', marginBottom: 8 }}>⚠️ ESE CÓDIGO YA ESTÁ EN: {dupEditBarcode.nombre}</Text>
             )}
             <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }}>USADO COMO</Text>
-            <TextInput
-              style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text.primary, width: '100%', marginBottom: 8 }}
-              value={editData.uso}
-              onChangeText={(v) => setEditData({ ...editData, uso: v })}
-              placeholder="Ej. Freír, Cocinar, Limpiar..."
-              placeholderTextColor={colors.textSecondary}
-            />
-            {usosExistentes.length > 0 && (
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 8 }}>
-                {usosExistentes.slice(0, 12).map((u) => (
-                  <TouchableOpacity key={u} onPress={() => setEditData(prev => ({ ...prev, uso: u }))} style={{ backgroundColor: colors.primary + '15', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 15, marginRight: 8, marginBottom: 5, borderWidth: 1, borderColor: colors.primary + '30' }}>
-                    <Text style={{ color: colors.primary, fontSize: 11 }}>{u}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            )}
+            <TouchableOpacity
+              style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, width: '100%', marginBottom: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+              onPress={() => { setCustomValue(''); setActivePicker({ field: 'uso', target: 'edit', options: usosExistentes, title: 'Usado como' }); }}
+            >
+              <Text style={{ color: editData.uso ? colors.text.primary : colors.textSecondary }}>{editData.uso || 'Seleccionar...'}</Text>
+              <MaterialCommunityIcons name="chevron-down" size={18} color={colors.textSecondary} />
+            </TouchableOpacity>
             <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }}>CATEGORÍA</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
               {['Directo', 'Indirecto', 'Servicio', 'Energia'].map((cat) => (
@@ -1240,7 +1241,8 @@ const InventoryScreen = ({ navigation }) => {
                     style={{ paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: colors.border }}
                     onPress={() => {
                       if (activePicker?.field) {
-                        setNewItem(prev => ({ ...prev, [activePicker.field]: opt }));
+                        if (activePicker.target === 'edit') setEditData(prev => ({ ...prev, [activePicker.field]: opt }));
+                        else setNewItem(prev => ({ ...prev, [activePicker.field]: opt }));
                       }
                       setActivePicker(null);
                     }}
@@ -1248,6 +1250,23 @@ const InventoryScreen = ({ navigation }) => {
                     <Text style={{ color: colors.text.primary, fontSize: 16 }}>{opt}</Text>
                   </TouchableOpacity>
                 ))}
+                {activePicker?.field === 'uso' && (
+                  <View style={{ marginTop: 16 }}>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: colors.textSecondary, marginBottom: 8 }}>＋ AGREGAR NUEVO USO</Text>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <TextInput
+                        style={{ flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text.primary }}
+                        placeholder="Ej. Freír"
+                        placeholderTextColor={colors.textSecondary}
+                        value={customValue}
+                        onChangeText={setCustomValue}
+                      />
+                      <TouchableOpacity onPress={agregarNuevoUso} style={{ backgroundColor: colors.primary, borderRadius: 12, paddingHorizontal: 16, justifyContent: 'center', alignItems: 'center' }}>
+                        <FontAwesome5 name="plus" size={18} color="#FFF" />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                )}
               </ScrollView>
             </View>
           </GlassPanel>
@@ -1375,26 +1394,17 @@ const InventoryScreen = ({ navigation }) => {
 
                 <View style={styles.formGroup}>
                   <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>USADO COMO</Text>
-                  <TextInput
-                    style={[styles.modalInput, { color: colors.text.primary, borderColor: colors.border }]}
-                    placeholder="Ej. Freír, Cocinar, Limpiar..."
-                    placeholderTextColor={colors.textSecondary}
-                    value={newItem.uso}
-                    onChangeText={(val) => setNewItem(prev => ({ ...prev, uso: val }))}
-                  />
-                  {usosExistentes.length > 0 && (
-                    <View style={{ marginTop: 8, flexDirection: 'row', flexWrap: 'wrap' }}>
-                      {usosExistentes.slice(0, 12).map((u) => (
-                        <TouchableOpacity
-                          key={u}
-                          onPress={() => setNewItem(prev => ({ ...prev, uso: u }))}
-                          style={{ backgroundColor: colors.primary + '15', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 15, marginRight: 8, marginBottom: 5, borderWidth: 1, borderColor: colors.primary + '30' }}
-                        >
-                          <Text style={{ color: colors.primary, fontSize: 11 }}>{u}</Text>
-                        </TouchableOpacity>
-                      ))}
+                  <TouchableOpacity
+                    style={[styles.modalInput, { justifyContent: 'center', borderColor: colors.border }]}
+                    onPress={() => { setCustomValue(''); setActivePicker({ field: 'uso', target: 'new', options: usosExistentes, title: 'Usado como' }); }}
+                  >
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text style={{ color: newItem.uso ? colors.text.primary : colors.textSecondary }}>
+                        {newItem.uso || 'Seleccionar...'}
+                      </Text>
+                      <MaterialCommunityIcons name="chevron-down" size={18} color={colors.textSecondary} />
                     </View>
-                  )}
+                  </TouchableOpacity>
                 </View>
 
                 <View style={styles.formRow}>
