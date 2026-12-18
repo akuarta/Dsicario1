@@ -1271,7 +1271,7 @@ const InventoryScreen = ({ navigation }) => {
           style={{ flex: 1 }}
         >
           <View style={styles.modalOverlay}>
-            <GlassPanel style={styles.modalContent}>
+            <GlassPanel style={[styles.modalContent, { height: '90%' }]}>
               <LinearGradient
                 colors={darkMode ? ['#1e1e30', '#161625'] : ['#FFFFFF', '#F0F2F5']}
                 style={styles.modalGradient}
@@ -1289,10 +1289,11 @@ const InventoryScreen = ({ navigation }) => {
                 </View>
               </View>
 
-              <ScrollView 
+              <ScrollView
                 showsVerticalScrollIndicator={false}
+                nestedScrollEnabled={true}
                 style={{ flex: 1 }}
-                contentContainerStyle={{ paddingBottom: 60 }}
+                contentContainerStyle={{ paddingBottom: 90 }}
               >
                 <View style={styles.formGroup}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
