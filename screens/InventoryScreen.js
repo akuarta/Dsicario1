@@ -234,6 +234,20 @@ const InventoryScreen = ({ navigation }) => {
     }
   };
 
+  // Comparar el codigo contra OTRA materia prima: el mismo escaner
+  // sirve en crear, editar y asignar; si el codigo ya pertenece a
+  // otro insumo se avisa y no se guarda duplicado.
+  const dupBarcodeFor = (code, excludeId = null) => {
+    const c = String(code || '').trim().toLowerCase();
+    if (!c) return null;
+    return inventory.find(i =>
+      (!excludeId || String(i.id) !== String(excludeId)) &&
+      String(i.codigoBarras || '').trim().toLowerCase() === c
+    ) || null;
+  };
+  const dupNewBarcode = dupBarcodeFor(newItem.codigoBarras);
+  const dupEditBarcode = dupBarcodeFor(editData.codigoBarras, selectedItem?.id);
+
   // Escaner de codigos de barras (expo-camera + entrada manual en web).
   // Modos: search = buscar la materia por su codigo; assign = guardar el
   // codigo escaneado en esa materia (servidor primero); edit/new = solo
@@ -263,6 +277,12 @@ const InventoryScreen = ({ navigation }) => {
     try {
       if (scanTarget === 'assign' && scanItemId) {
         const targetItem = inventory.find((i) => i.id === scanItemId);
+        const dup = dupBarcodeFor(code, scanItemId);
+        if (dup) {
+          scannedRef.current = false;
+          showAlert('Código duplicado', `Ese código ya pertenece a "${dup.nombre}". No se guardó.`);
+          return;
+        }
         const res = await updateAlmacenItem(scanItemId, { 'Codigo de barras': code });
         if (res?.success) {
           setInventory((prev) => prev.map((a) => (a.id === scanItemId ? { ...a, codigoBarras: code } : a)));
@@ -367,6 +387,11 @@ const InventoryScreen = ({ navigation }) => {
 
   const handleAddMaterial = async () => {
     if (!newItem.nombre) return;
+    const dupNew = dupBarcodeFor(newItem.codigoBarras);
+    if (dupNew) {
+      showAlert('Código duplicado', `Ese código ya pertenece a "${dupNew.nombre}".`);
+      return;
+    }
     setSavingAction(true);
     try {
       console.log('📦 [INVENTARIO] Añadiendo nueva materia prima:', newItem);
@@ -462,6 +487,11 @@ const InventoryScreen = ({ navigation }) => {
     const stockVal = parseFloat(editData.stock);
     if (Number.isNaN(stockVal) || stockVal < 0) {
       showAlert('Error', 'Ingresa un stock válido.');
+      return;
+    }
+    const dupEdit = dupBarcodeFor(editData.codigoBarras, selectedItem.id);
+    if (dupEdit) {
+      showAlert('Código duplicado', `Ese código ya pertenece a "${dupEdit.nombre}".`);
       return;
     }
     setSavingAction(true);
@@ -912,6 +942,9 @@ const InventoryScreen = ({ navigation }) => {
                 <FontAwesome5 name="barcode" size={18} color="#FFF" />
               </TouchableOpacity>
             </View>
+            {dupEditBarcode && (
+              <Text style={{ fontSize: 11, color: '#FF6B6B', fontWeight: 'bold', marginBottom: 8 }}>⚠️ ESE CÓDIGO YA ESTÁ EN: {dupEditBarcode.nombre}</Text>
+            )}
             <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }}>USADO COMO</Text>
             <TextInput
               style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text.primary, width: '100%', marginBottom: 8 }}
@@ -1319,6 +1352,9 @@ const InventoryScreen = ({ navigation }) => {
                       <FontAwesome5 name="barcode" size={18} color="#FFF" />
                     </TouchableOpacity>
                   </View>
+                  {dupNewBarcode && (
+                    <Text style={{ marginTop: 6, fontSize: 11, color: '#FF6B6B', fontWeight: 'bold' }}>⚠️ ESE CÓDIGO YA ESTÁ EN: {dupNewBarcode.nombre}</Text>
+                  )}
                 </View>
 
                 <View style={styles.formGroup}>
