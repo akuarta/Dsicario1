@@ -16,6 +16,14 @@
         "headers": {
           "Authorization": "Bearer {file:~/.config/opencode/github-token}"
         }
+      },
+      "drive": {
+        "type": "remote",
+        "url": "https://drivemcp.googleapis.com/mcp/v1"
+      },
+      "sheets": {
+        "type": "remote",
+        "url": "https://sheetsmcp.googleapis.com/mcp/v1"
       }
     }
   }
