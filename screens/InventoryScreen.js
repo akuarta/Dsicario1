@@ -63,12 +63,13 @@ const InventoryScreen = ({ navigation }) => {
   const [isRestockModalVisible, setIsRestockModalVisible] = useState(false);
   const [isEditModalVisible, setIsEditModalVisible] = useState(false);
   const [savingAction, setSavingAction] = useState(false);
-  const [editData, setEditData] = useState({ stock: '', minimo: '', maximo: '', unidades: '', codigoBarras: '', categoria: 'Directo' });
+  const [editData, setEditData] = useState({ stock: '', minimo: '', maximo: '', unidades: '', codigoBarras: '', categoria: 'Directo', uso: '' });
   const [countVisible, setCountVisible] = useState(false);
   const [countDraft, setCountDraft] = useState({});
   const [countSaving, setCountSaving] = useState(false);
   const [countProgress, setCountProgress] = useState('');
   const [scannerVisible, setScannerVisible] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
   const [scanTarget, setScanTarget] = useState('search'); // search | assign | edit | new
   const [scanItemId, setScanItemId] = useState(null);
   const [manualBarcode, setManualBarcode] = useState('');
@@ -103,8 +104,22 @@ const InventoryScreen = ({ navigation }) => {
     cantSalida: '0',
     stockMinimo: '5',
     codigoBarras: '',
-    categoria: 'Directo'
+    categoria: 'Directo',
+    uso: ''
   });
+
+  // Botones del modal: enfoque al primer campo vacio y ayuda de calculo.
+  const nombreRef = useRef(null);
+  const cantEmpaqueRef = useRef(null);
+  const costoEmpaqueRef = useRef(null);
+  // Usos ya registrados (mismo uso = misma aplicacion aunque cambie
+  // la marca/version): se ofrecen como sugerencia global al crear/editar.
+  const usosExistentes = [...new Set(inventory.map(i => String(i.uso || '').trim()).filter(Boolean))];
+  const focusPrimerCampoVacio = () => {
+    if (!String(newItem.nombre || '').trim()) nombreRef.current?.focus();
+    else if (!(parseFloat(newItem.cantidadEmpaque) > 0)) cantEmpaqueRef.current?.focus();
+    else costoEmpaqueRef.current?.focus();
+  };
 
   const loadInventory = useCallback(async (showLoading = true) => {
     if (!isAdmin) return;
@@ -167,8 +182,9 @@ const InventoryScreen = ({ navigation }) => {
   };
 
   useEffect(() => {
-    const filtered = inventory.filter(item => 
-      item.nombre?.toLowerCase().includes(searchTerm.toLowerCase())
+    const filtered = inventory.filter(item =>
+      item.nombre?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      String(item.uso || '').toLowerCase().includes(searchTerm.toLowerCase())
     );
     setFilteredInventory(filtered);
   }, [searchTerm, inventory]);
@@ -228,6 +244,7 @@ const InventoryScreen = ({ navigation }) => {
     if (target === 'new') setIsAddModalVisible(false);
     setScanTarget(target);
     setScanItemId(itemId);
+    setTorchOn(false);
     setManualBarcode('');
     scannedRef.current = false;
     if (!cameraPermission?.granted) {
@@ -372,7 +389,8 @@ const InventoryScreen = ({ navigation }) => {
         'Coste total': (parseFloat(newItem.cantidadEmpaque) || 0) * (parseFloat(newItem.costoPorEmpaque) || 0),
         'Stock minimo': parseFloat(newItem.stockMinimo) || 5,
         'Codigo de barras': String(newItem.codigoBarras || '').trim(),
-        'Categoria': newItem.categoria || 'Directo'
+        'Categoria': newItem.categoria || 'Directo',
+        'Uso': String(newItem.uso || '').trim()
       };
 
       const newId = `MP${Date.now().toString().slice(-6)}`;
@@ -397,7 +415,8 @@ const InventoryScreen = ({ navigation }) => {
           cantSalida: '0',
           stockMinimo: '5',
           codigoBarras: '',
-          categoria: 'Directo'
+          categoria: 'Directo',
+          uso: ''
         });
         loadInventory();
       }
@@ -454,6 +473,7 @@ const InventoryScreen = ({ navigation }) => {
         'Coste total': stockVal * (parseFloat(selectedItem.costoUnitario) || 0),
         'Codigo de barras': String(editData.codigoBarras || '').trim(),
         'Categoria': editData.categoria || 'Directo',
+        'Uso': String(editData.uso || '').trim(),
       };
       const undVal = parseFloat(editData.unidades);
       if (!Number.isNaN(undVal) && String(editData.unidades).trim() !== '') {
@@ -467,8 +487,8 @@ const InventoryScreen = ({ navigation }) => {
         const maxVal = parseFloat(editData.maximo) || 0;
         const undValOpt = parseFloat(editData.unidades);
         const undUpdate = (!Number.isNaN(undValOpt) && String(editData.unidades).trim() !== '') ? { cantidadUnidades: undValOpt } : {};
-        setInventory(prev => prev.map(a => a.id === selectedItem.id ? { ...a, stockActual: stockVal, stockMinimo: minVal, stockMaximo: maxVal, codigoBarras: String(editData.codigoBarras || '').trim(), categoria: editData.categoria || 'Directo', ...undUpdate } : a));
-        setSelectedItem(prev => (prev ? { ...prev, stockActual: stockVal, stockMinimo: minVal, stockMaximo: maxVal, codigoBarras: String(editData.codigoBarras || '').trim(), categoria: editData.categoria || 'Directo', ...undUpdate } : prev));
+        setInventory(prev => prev.map(a => a.id === selectedItem.id ? { ...a, stockActual: stockVal, stockMinimo: minVal, stockMaximo: maxVal, codigoBarras: String(editData.codigoBarras || '').trim(), categoria: editData.categoria || 'Directo', uso: String(editData.uso || '').trim(), ...undUpdate } : a));
+        setSelectedItem(prev => (prev ? { ...prev, stockActual: stockVal, stockMinimo: minVal, stockMaximo: maxVal, codigoBarras: String(editData.codigoBarras || '').trim(), categoria: editData.categoria || 'Directo', uso: String(editData.uso || '').trim(), ...undUpdate } : prev));
         setIsEditModalVisible(false);
       } else {
         showAlert('Error', 'No se pudo guardar el stock.');
@@ -527,6 +547,9 @@ const InventoryScreen = ({ navigation }) => {
                 <Text style={[styles.itemSub, { color: colors.textSecondary }]}>
                   {item.tipoEmpaque}: {item.unidadesPorEmpaque} {item.tipoMedida || 'und'}
                 </Text>
+                {!!item.uso && (
+                  <Text style={{ fontSize: 11, color: colors.primary, fontWeight: '700' }}>Uso: {item.uso}</Text>
+                )}
                 {(item.stockMinimo > 0 || item.stockMaximo > 0 || item.cantidadUnidades > 0) && (
                   <Text style={{ fontSize: 10, color: colors.textSecondary }}>
                     Min {item.stockMinimo > 0 ? item.stockMinimo : '—'} · Máx {item.stockMaximo > 0 ? item.stockMaximo : '—'}{item.cantidadUnidades > 0 ? ` · ${item.cantidadUnidades} und totales` : ''}
@@ -600,6 +623,7 @@ const InventoryScreen = ({ navigation }) => {
                     unidades: String(item.cantidadUnidades || ''),
                   codigoBarras: String(item.codigoBarras || ''),
                   categoria: item.categoria || 'Directo',
+                  uso: String(item.uso || ''),
                 });
                 setIsEditModalVisible(true);
               }} />
@@ -773,13 +797,14 @@ const InventoryScreen = ({ navigation }) => {
       <Modal
         visible={scannerVisible}
         animationType="slide"
-        onRequestClose={() => setScannerVisible(false)}
+        onRequestClose={() => { setTorchOn(false); setScannerVisible(false); }}
       >
         <View style={{ flex: 1, backgroundColor: '#000' }}>
           {cameraPermission?.granted ? (
             <CameraView
               style={{ flex: 1 }}
               facing="back"
+              enableTorch={torchOn}
               barcodeScannerSettings={{ barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39', 'qr'] }}
               onBarcodeScanned={(e) => applyScannedCode(e?.data)}
             />
@@ -794,9 +819,14 @@ const InventoryScreen = ({ navigation }) => {
             <Text style={{ color: '#FFF', fontWeight: '900', fontSize: 16, flexShrink: 1 }}>
               {scanTarget === 'search' ? 'Escanear para buscar' : scanTarget === 'assign' ? 'Escanear código de la materia' : 'Escanear código de barras'}
             </Text>
-            <TouchableOpacity onPress={() => setScannerVisible(false)} style={{ backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 20, padding: 10 }}>
-              <FontAwesome5 name="times" size={18} color="#FFF" />
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TouchableOpacity onPress={() => setTorchOn(prev => !prev)} style={{ backgroundColor: torchOn ? colors.primary : 'rgba(0,0,0,0.6)', borderRadius: 20, padding: 10 }} accessibilityLabel={torchOn ? 'Apagar linterna' : 'Encender linterna'}>
+                <MaterialCommunityIcons name={torchOn ? 'flashlight' : 'flashlight-outline'} size={20} color="#FFF" />
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => { setTorchOn(false); setScannerVisible(false); }} style={{ backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 20, padding: 10 }}>
+                <FontAwesome5 name="times" size={18} color="#FFF" />
+              </TouchableOpacity>
+            </View>
           </View>
           <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: 16, backgroundColor: 'rgba(0,0,0,0.78)' }}>
             <Text style={{ color: '#FFF', fontSize: 12, marginBottom: 8, textAlign: 'center' }}>Apunta al código de barras o escríbelo:</Text>
@@ -882,6 +912,23 @@ const InventoryScreen = ({ navigation }) => {
                 <FontAwesome5 name="barcode" size={18} color="#FFF" />
               </TouchableOpacity>
             </View>
+            <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }}>USADO COMO</Text>
+            <TextInput
+              style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text.primary, width: '100%', marginBottom: 8 }}
+              value={editData.uso}
+              onChangeText={(v) => setEditData({ ...editData, uso: v })}
+              placeholder="Ej. Freír, Cocinar, Limpiar..."
+              placeholderTextColor={colors.textSecondary}
+            />
+            {usosExistentes.length > 0 && (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 8 }}>
+                {usosExistentes.slice(0, 12).map((u) => (
+                  <TouchableOpacity key={u} onPress={() => setEditData(prev => ({ ...prev, uso: u }))} style={{ backgroundColor: colors.primary + '15', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 15, marginRight: 8, marginBottom: 5, borderWidth: 1, borderColor: colors.primary + '30' }}>
+                    <Text style={{ color: colors.primary, fontSize: 11 }}>{u}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
             <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }}>CATEGORÍA</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
               {['Directo', 'Indirecto', 'Servicio', 'Energia'].map((cat) => (
@@ -984,6 +1031,7 @@ const InventoryScreen = ({ navigation }) => {
                           unidades: String(selectedItem.cantidadUnidades || ''),
                           codigoBarras: String(selectedItem.codigoBarras || ''),
                           categoria: selectedItem.categoria || 'Directo',
+                          uso: String(selectedItem.uso || ''),
                         });
                         setIsModalVisible(false);
                         setIsEditModalVisible(true);
@@ -1012,6 +1060,10 @@ const InventoryScreen = ({ navigation }) => {
                     <View style={styles.detailRow}>
                       <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Categoría:</Text>
                       <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.detailValue, { color: colors.text.primary }]}>{selectedItem.categoria === 'Energia' ? 'Energía' : (selectedItem.categoria || 'Directo')}</Text>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Usado como:</Text>
+                      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.detailValue, { color: colors.text.primary }]}>{selectedItem.uso || '—'}</Text>
                     </View>
                     <View style={styles.detailRow}>
                       <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>Entradas totales:</Text>
@@ -1192,6 +1244,9 @@ const InventoryScreen = ({ navigation }) => {
               <View style={styles.modalHeader}>
                 <Text style={[styles.modalTitle, { color: colors.text.primary }]}>Nueva Materia Prima</Text>
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <TouchableOpacity onPress={focusPrimerCampoVacio} accessibilityLabel="Ir al primer campo vacío" style={{ padding: 10, borderRadius: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, marginRight: 10 }}>
+                    <FontAwesome5 name="crosshairs" size={16} color={colors.primary} />
+                  </TouchableOpacity>
                   <AppButton size="sm" variant="primary" icon="check" title="Guardar" loading={savingAction} disabled={savingAction} onPress={handleAddMaterial} style={{ marginRight: 15 }} />
                   <TouchableOpacity onPress={() => setIsAddModalVisible(false)} style={styles.closeButton}>
                     <FontAwesome5 name="times" size={20} color={colors.textSecondary} />
@@ -1212,6 +1267,7 @@ const InventoryScreen = ({ navigation }) => {
                     )}
                   </View>
                   <TextInput
+                    ref={nombreRef}
                     style={[
                       styles.modalInput, 
                       { color: colors.text.primary, borderColor: nameExists ? '#FF6B6B' : colors.border },
@@ -1276,6 +1332,30 @@ const InventoryScreen = ({ navigation }) => {
                   </View>
                 </View>
 
+                <View style={styles.formGroup}>
+                  <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>USADO COMO</Text>
+                  <TextInput
+                    style={[styles.modalInput, { color: colors.text.primary, borderColor: colors.border }]}
+                    placeholder="Ej. Freír, Cocinar, Limpiar..."
+                    placeholderTextColor={colors.textSecondary}
+                    value={newItem.uso}
+                    onChangeText={(val) => setNewItem(prev => ({ ...prev, uso: val }))}
+                  />
+                  {usosExistentes.length > 0 && (
+                    <View style={{ marginTop: 8, flexDirection: 'row', flexWrap: 'wrap' }}>
+                      {usosExistentes.slice(0, 12).map((u) => (
+                        <TouchableOpacity
+                          key={u}
+                          onPress={() => setNewItem(prev => ({ ...prev, uso: u }))}
+                          style={{ backgroundColor: colors.primary + '15', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 15, marginRight: 8, marginBottom: 5, borderWidth: 1, borderColor: colors.primary + '30' }}
+                        >
+                          <Text style={{ color: colors.primary, fontSize: 11 }}>{u}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+                </View>
+
                 <View style={styles.formRow}>
                   <View style={[styles.formGroup, { flex: 1 }]}>
                     <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>EMPAQUE</Text>
@@ -1326,6 +1406,7 @@ const InventoryScreen = ({ navigation }) => {
                   <View style={[styles.formGroup, { flex: 1 }]}>
                     <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>CANT. EMPAQUE</Text>
                     <TextInput
+                      ref={cantEmpaqueRef}
                       style={[styles.modalInput, { color: colors.text.primary, borderColor: colors.border }]}
                       keyboardType="numeric"
                       value={newItem.cantidadEmpaque}
@@ -1422,6 +1503,7 @@ const InventoryScreen = ({ navigation }) => {
                   <View style={[styles.formGroup, { flex: 1 }]}>
                     <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>COSTO EMPAQUE (RD$)</Text>
                     <TextInput
+                      ref={costoEmpaqueRef}
                       style={[styles.modalInput, { color: colors.text.primary, borderColor: colors.border, backgroundColor: 'rgba(78, 205, 196, 0.05)' }]}
                       keyboardType="numeric"
                       placeholder="0.00"

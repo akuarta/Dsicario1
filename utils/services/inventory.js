@@ -21,6 +21,7 @@ export const fetchAlmacen = async () => {
         nombre: getRobustProp(item, 'Materia prima') || 'Sin nombre',
         codigoBarras: getRobustProp(item, 'Codigo de barras') || getRobustProp(item, 'Codigo') || getRobustProp(item, 'Barcode') || '',
         categoria: getRobustProp(item, 'Categoria') || 'Directo',
+        uso: String(getRobustProp(item, 'Uso') || getRobustProp(item, 'uso') || getRobustProp(item, 'Usado como') || '').trim(),
         cantidadEmpaque: parseFloat(getRobustProp(item, 'Cant. de empaque')) || 0,
         tipoEmpaque: getRobustProp(item, 'Tipo de empaque') || '',
         unidadesPorEmpaque: parseFloat(getRobustProp(item, 'Und. x empaque')) || 1,
