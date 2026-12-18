@@ -886,7 +886,7 @@ const InventoryScreen = ({ navigation }) => {
         onRequestClose={() => setIsEditModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <GlassPanel style={styles.modalContent}>
+          <GlassPanel style={[styles.modalContent, { height: '90%' }]}>
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { color: colors.text.primary }]}>Editar stock</Text>
               <TouchableOpacity onPress={() => setIsEditModalVisible(false)} style={styles.closeButton}>
@@ -894,6 +894,7 @@ const InventoryScreen = ({ navigation }) => {
               </TouchableOpacity>
             </View>
             <Text style={{ color: colors.textSecondary, marginBottom: 12 }}>{selectedItem?.nombre}</Text>
+            <ScrollView style={{ flex: 1 }} nestedScrollEnabled={true} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 16 }}>
             <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }}>STOCK ACTUAL</Text>
             <TextInput
               style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text.primary, width: '100%', marginBottom: 12 }}
@@ -972,6 +973,7 @@ const InventoryScreen = ({ navigation }) => {
                 </TouchableOpacity>
               ))}
             </View>
+            </ScrollView>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <TouchableOpacity
                 onPress={() => setIsEditModalVisible(false)}
