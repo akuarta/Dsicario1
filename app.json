@@ -12,7 +12,7 @@
       "serviceWorkerPath": "/firebase-messaging-sw.js"
     },
     "jsEngine": "hermes",
-    "version": "1.2.4",
+    "version": "1.2.5",
     "orientation": "portrait",
     "icon": "./assets/app-logo.jpg",
     "userInterfaceStyle": "light",
