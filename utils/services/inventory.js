@@ -51,15 +51,19 @@ export const fetchAlmacen = async () => {
 // insumo con uso, se descuenta de su grupo completo.
 export const normUsoKey = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
+// Una materia puede tener MAS de un uso: se guarda como lista
+// separada por comas ('Freír, Cocinar') en el mismo campo uso.
+export const usoTokens = (v) => String(v || '').split(/[,;]/).map(s => normUsoKey(s)).filter(Boolean);
+
 export const resolveUsoGroup = (almacen, ingredientName) => {
   const key = normUsoKey(ingredientName);
   if (!key || !Array.isArray(almacen)) return [];
-  const byUso = almacen.filter(a => normUsoKey(a.uso) === key);
+  const byUso = almacen.filter(a => usoTokens(a.uso).includes(key));
   if (byUso.length) return byUso;
   const exact = almacen.find(a => normUsoKey(a.nombre) === key);
   if (!exact) return [];
-  const usoExacto = normUsoKey(exact.uso);
-  return usoExacto ? almacen.filter(a => normUsoKey(a.uso) === usoExacto) : [exact];
+  const usosExacto = usoTokens(exact.uso);
+  return usosExacto.length ? almacen.filter(a => usoTokens(a.uso).some(t => usosExacto.includes(t))) : [exact];
 };
 
 export const itemStockPool = (a) => (Number(a?.cantidadPorciones) > 0 ? Number(a.cantidadPorciones) : (Number(a?.stockActual) || 0));

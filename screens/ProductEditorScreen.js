@@ -357,7 +357,7 @@ const ProductEditorScreen = ({ navigation, route }) => {
     // La receta guarda el USO (no la marca): asi el descuento sale
     // del grupo completo aunque cambien marca, calidad, tamano o
     // precio. Cada insumo conserva su costo para logistica/compras.
-    const ingredientName = String(item.uso || '').trim() || item.nombre;
+    const ingredientName = String(item.uso || '').split(/[,;]/).map(s => s.trim()).filter(Boolean)[0] || item.nombre;
     const exists = recipeIngredients.find(ing => ing.ingredientName === ingredientName);
     if (exists) {
       showAlert('Aviso', 'Este ingrediente ya está en la receta');

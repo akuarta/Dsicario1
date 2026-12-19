@@ -34,7 +34,9 @@ import {
   fetchRecetas,
   formatPrice,
   resolveUsoGroup,
-  itemStockPool
+  itemStockPool,
+  normUsoKey,
+  usoTokens
 } from '../utils/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useUser } from '../contexts/UserContext';
@@ -116,7 +118,16 @@ const InventoryScreen = ({ navigation }) => {
   const costoEmpaqueRef = useRef(null);
   // Usos ya registrados (mismo uso = misma aplicacion aunque cambie
   // la marca/version): se ofrecen como sugerencia global al crear/editar.
-  const usosExistentes = [...new Set(inventory.map(i => String(i.uso || '').trim()).filter(Boolean))];
+  const usosExistentes = (() => {
+    const m = new Map();
+    for (const i of inventory) {
+      for (const t of String(i.uso || '').split(/[,;]/).map(s => s.trim()).filter(Boolean)) {
+        const k = normUsoKey(t);
+        if (!m.has(k)) m.set(k, t);
+      }
+    }
+    return [...m.values()];
+  })();
   const focusPrimerCampoVacio = () => {
     if (!String(newItem.nombre || '').trim()) nombreRef.current?.focus();
     else if (!(parseFloat(newItem.cantidadEmpaque) > 0)) cantEmpaqueRef.current?.focus();
@@ -127,10 +138,15 @@ const InventoryScreen = ({ navigation }) => {
   const agregarNuevoUso = () => {
     const v = String(customValue || '').trim();
     if (!v) return;
-    if (activePicker?.target === 'edit') setEditData(prev => ({ ...prev, uso: v }));
-    else setNewItem(prev => ({ ...prev, uso: v }));
+    const appendUso = (cur) => {
+      const toks = String(cur || '').split(/[,;]/).map(s => s.trim()).filter(Boolean);
+      if (!toks.some(t => normUsoKey(t) === normUsoKey(v))) toks.push(v);
+      return toks.join(', ');
+    };
+    if (activePicker?.target === 'edit') setEditData(prev => ({ ...prev, uso: appendUso(prev.uso) }));
+    else setNewItem(prev => ({ ...prev, uso: appendUso(prev.uso) }));
     setCustomValue('');
-    setActivePicker(null);
+    // El picker queda abierto: se pueden marcar varios usos y cerrar con Listo.
   };
 
   const loadInventory = useCallback(async (showLoading = true) => {
@@ -1240,6 +1256,18 @@ const InventoryScreen = ({ navigation }) => {
                     key={`${opt}-${idx}`}
                     style={{ paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: colors.border }}
                     onPress={() => {
+                      if (activePicker?.field === 'uso') {
+                        // Multiseleccion: una materia puede tener varios usos.
+                        const toggleUso = (cur) => {
+                          const toks = String(cur || '').split(/[,;]/).map(s => s.trim()).filter(Boolean);
+                          const has = toks.some(t => normUsoKey(t) === normUsoKey(opt));
+                          const next = has ? toks.filter(t => normUsoKey(t) !== normUsoKey(opt)) : [...toks, opt];
+                          return next.join(', ');
+                        };
+                        if (activePicker.target === 'edit') setEditData(prev => ({ ...prev, uso: toggleUso(prev.uso) }));
+                        else setNewItem(prev => ({ ...prev, uso: toggleUso(prev.uso) }));
+                        return;
+                      }
                       if (activePicker?.field) {
                         if (activePicker.target === 'edit') setEditData(prev => ({ ...prev, [activePicker.field]: opt }));
                         else setNewItem(prev => ({ ...prev, [activePicker.field]: opt }));
@@ -1247,7 +1275,7 @@ const InventoryScreen = ({ navigation }) => {
                       setActivePicker(null);
                     }}
                   >
-                    <Text style={{ color: colors.text.primary, fontSize: 16 }}>{opt}</Text>
+                    <Text style={{ color: (activePicker?.field === 'uso' && usoTokens(activePicker.target === 'edit' ? editData.uso : newItem.uso).includes(normUsoKey(opt))) ? colors.primary : colors.text.primary, fontSize: 16, fontWeight: (activePicker?.field === 'uso' && usoTokens(activePicker.target === 'edit' ? editData.uso : newItem.uso).includes(normUsoKey(opt))) ? '700' : '400' }}>{opt}{(activePicker?.field === 'uso' && usoTokens(activePicker.target === 'edit' ? editData.uso : newItem.uso).includes(normUsoKey(opt))) ? '  ✓' : ''}</Text>
                   </TouchableOpacity>
                 ))}
               </ScrollView>
@@ -1266,6 +1294,9 @@ const InventoryScreen = ({ navigation }) => {
                         <FontAwesome5 name="plus" size={18} color="#FFF" />
                       </TouchableOpacity>
                     </View>
+                    <TouchableOpacity onPress={() => setActivePicker(null)} style={{ marginTop: 10, backgroundColor: colors.primary, borderRadius: 12, paddingVertical: 12, alignItems: 'center' }}>
+                      <Text style={{ color: '#FFF', fontWeight: '800' }}>Listo</Text>
+                    </TouchableOpacity>
                   </View>
                 )}
             </View>
