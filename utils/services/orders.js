@@ -179,10 +179,15 @@ export const updateOrderStatus = async (orderId, newStatus, extraData = {}, sile
         data: { 'ID_Pedido': idStr, 'Estado': excelStatus, ...extraData }
       }).catch(() => {});
 
-    // 🚀 [AUTO-DESCUENTO] Si el pedido se marca como COMPLETADO o COBRADO, procesar inventario
-    if (newStatus === 'completed' || newStatus === 'paid') {
-      console.log(`🚀 [INVENTARIO] Pedido ${idStr} completado. Iniciando deducción automática...`);
-      processInventoryDeduction(idStr).catch(err => 
+    // 🚀 [AUTO-DESCUENTO] El stock se descuenta UNA sola vez al
+    // empezar Cocina (preparing): ahi los ingredientes salen fisicamente
+    // del almacen. Antes (formalizar) una cancelacion perdia el numero;
+    // despues (despacho) el stock iria atrasado. El flag
+    // Inventario_Descontado='SI' evita doble descuento de este y del
+    // respaldo al completar/pagar pedidos que saltaron preparacion.
+    if (newStatus === 'preparing' || newStatus === 'completed' || newStatus === 'paid') {
+      console.log(`🚀 [INVENTARIO] Pedido ${idStr} ${newStatus === 'preparing' ? 'entró a cocina' : 'completado'}. Iniciando deducción automática...`);
+      processInventoryDeduction(idStr).catch(err =>
         console.error('❌ [INVENTARIO] Fallo en deducción automática:', err)
       );
     }
@@ -292,7 +297,9 @@ export const processRiderCommission = async (orderId) => {
 
 /**
  * Intelligent Inventory Deduction:
- * Matches order items with Recipes and subtracts from Warehouse stock
+ * Matches order items with Recipes and subtracts from Warehouse stock.
+ * Se invoca al entrar el pedido a Cocina (preparing) y de respaldo al
+ * completar/pagar; una sola vez por pedido (Inventario_Descontado).
  */
 export const processInventoryDeduction = async (orderId, knownItems = null) => {
   const result = { success: false, deducted: [], failed: [] };
@@ -1647,14 +1654,9 @@ export const saveOrder = async (orderData) => {
       } catch (err) {
         console.warn('[INVENTARIO] guardando detalles:', err?.message || err);
       }
-      // Descuento de materias primas por receta: solo tras formalizar
-      // en el servidor (PED creado). Si falla, el pedido igual queda
-      // formalizado y se registra en consola para reintentar luego.
-      try {
-        await processInventoryDeduction(internalId, orderData.items || []);
-      } catch (e) {
-        console.warn('[INVENTARIO] deduccion:', e?.message || e);
-      }
+      // Sin descuento aqui: el stock se descuenta al empezar Cocina
+      // (preparing via updateOrderStatus), no al formalizar el PED.
+      // Asi una cancelacion antes de cocinar no toca el inventario.
 
       // ✅ MODULARIDAD: Inyectar el pedido nuevo en la caché inmediatamente
       // para que aparezca en la Central de Pedidos sin esperar el ciclo de 45s
