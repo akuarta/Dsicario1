@@ -1224,8 +1224,8 @@ const InventoryScreen = ({ navigation }) => {
             activeOpacity={1}
             onPress={() => setActivePicker(null)}
           />
-          <GlassPanel style={[styles.modalContent, { height: undefined, maxHeight: '60%', maxWidth: 400 }]}>
-            <View style={{ padding: 20, paddingTop: 10 }}>
+          <GlassPanel style={[styles.modalContent, { height: '62%', maxWidth: 400 }]}>
+            <View style={{ padding: 20, paddingTop: 10, flex: 1 }}>
               <View style={styles.modalHeader}>
                 <Text style={[styles.modalTitle, { color: colors.text.primary }]}>
                   {activePicker?.title || 'Seleccionar'}
@@ -1234,7 +1234,7 @@ const InventoryScreen = ({ navigation }) => {
                   <FontAwesome5 name="times" size={20} color={colors.textSecondary} />
                 </TouchableOpacity>
               </View>
-              <ScrollView showsVerticalScrollIndicator={false}>
+              <ScrollView style={{ flex: 1 }} nestedScrollEnabled={true} showsVerticalScrollIndicator={false}>
                 {(activePicker?.options || []).map((opt, idx) => (
                   <TouchableOpacity
                     key={`${opt}-${idx}`}
@@ -1250,7 +1250,8 @@ const InventoryScreen = ({ navigation }) => {
                     <Text style={{ color: colors.text.primary, fontSize: 16 }}>{opt}</Text>
                   </TouchableOpacity>
                 ))}
-                {activePicker?.field === 'uso' && (
+              </ScrollView>
+              {activePicker?.field === 'uso' && (
                   <View style={{ marginTop: 16 }}>
                     <Text style={{ fontSize: 11, fontWeight: '700', color: colors.textSecondary, marginBottom: 8 }}>＋ AGREGAR NUEVO USO</Text>
                     <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -1267,7 +1268,6 @@ const InventoryScreen = ({ navigation }) => {
                     </View>
                   </View>
                 )}
-              </ScrollView>
             </View>
           </GlassPanel>
         </View>
