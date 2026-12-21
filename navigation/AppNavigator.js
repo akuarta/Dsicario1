@@ -207,6 +207,9 @@ const MainTabs = () => {
 
   return (
     <Tab.Navigator
+      // El atrás NO cambia de pestaña por historial: lo maneja el
+      // handler global (drawer → Inicio → doble atrás sale).
+      backBehavior="none"
       tabBar={(props) => <CustomTabBar {...props} />}
       screenOptions={{
         headerShown: false,
