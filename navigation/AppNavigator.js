@@ -370,13 +370,19 @@ const DrawerNavigator = () => {
         // 'default': se deja seguir el pop del historial (lo procesa RN).
       };
       const onPopAfter = () => {
-        if (!__pendingDrawerAfterPop || Date.now() - __pendingDrawerAt > 600) return;
-        __pendingDrawerAfterPop = false;
-        const nav = navigationRef.current;
-        if (!nav) return;
-        const root = nav.getState();
-        const dk = root.routes[root.index ?? 0]?.state?.key;
-        nav.dispatch({ ...DrawerActions.openDrawer(), target: dk });
+        // RN puede registrar su listener después que este (efectos del
+        // padre van tras los del hijo): al momento de correr aquí, la
+        // marca __pendingDrawerAfterPop tal vez aún no se armó. Se
+        // revisa tras un tick, cuando el pop ya aterrizó en Inicio.
+        setTimeout(() => {
+          if (!__pendingDrawerAfterPop || Date.now() - __pendingDrawerAt > 600) return;
+          __pendingDrawerAfterPop = false;
+          const nav = navigationRef.current;
+          if (!nav) return;
+          const root = nav.getState();
+          const dk = root.routes[root.index ?? 0]?.state?.key;
+          nav.dispatch({ ...DrawerActions.openDrawer(), target: dk });
+        }, 50);
       };
       document.addEventListener('popstate', onPop, true);
       window.addEventListener('popstate', onPop, true);
