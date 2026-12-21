@@ -1,11 +1,11 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, Platform, KeyboardAvoidingView, ActivityIndicator } from 'react-native';
+import { View, Platform, KeyboardAvoidingView, ActivityIndicator, BackHandler, ToastAndroid } from 'react-native';
 import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
 import { navigationRef } from '../utils/navigationRef';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createStackNavigator } from '@react-navigation/stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { createDrawerNavigator } from '@react-navigation/drawer';
+import { createDrawerNavigator, DrawerActions } from '@react-navigation/drawer';
 import { Home, Compass, ShoppingCart, User, ClipboardList, History, CalendarClock } from 'lucide-react-native';
 
 import { useTheme } from '../contexts/ThemeContext';
@@ -274,7 +274,57 @@ const DrawerNavigator = () => {
   const { isClientMode, role } = useUser();
   const roleLow = role ? role.toLowerCase() : '';
   const isAdmin = roleLow.includes('admin') || roleLow === 'owner';
-  
+
+  // Botón atrás estilo OpenCode (pedido del propietario):
+  // - En una pantalla que no es el Inicio: abre el drawer (no salta al Inicio).
+  // - Con el drawer abierto: lo cierra y vuelve al Inicio.
+  // - Ya en el Inicio: doble atrás confirma la salida.
+  // Si un stack interno puede retroceder (detalle, editores), manda el pop normal.
+  useEffect(() => {
+    if (Platform.OS === 'web') return undefined;
+    let lastExitPress = 0;
+    const leafOf = (state) => {
+      let s = state;
+      let leaf = null;
+      let stackCanPop = false;
+      while (s) {
+        const route = s.routes?.[s.index ?? 0];
+        if (!route) break;
+        leaf = route.name;
+        if (s.type === 'stack' && (s.index ?? 0) > 0) stackCanPop = true;
+        s = route.state;
+      }
+      return { leaf, stackCanPop };
+    };
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      const nav = navigationRef.current;
+      if (!nav) return false;
+      const root = nav.getState();
+      const drawerState = root.routes[root.index ?? 0]?.state;
+      if (!drawerState) return false;
+      const { leaf, stackCanPop } = leafOf(drawerState);
+      if (drawerState.status === 'open') {
+        nav.dispatch(DrawerActions.closeDrawer());
+        if (leaf !== 'InicioTab') nav.navigate('MainTabs', { screen: 'InicioTab' });
+        return true;
+      }
+      if (stackCanPop) return false;
+      if (leaf !== 'InicioTab') {
+        nav.dispatch(DrawerActions.openDrawer());
+        return true;
+      }
+      const now = Date.now();
+      if (now - lastExitPress < 2000) {
+        BackHandler.exitApp();
+        return true;
+      }
+      lastExitPress = now;
+      ToastAndroid.show('Presiona otra vez para salir', ToastAndroid.SHORT);
+      return true;
+    });
+    return () => sub.remove();
+  }, []);
+
   return (
     <View style={{ 
       flex: 1,
