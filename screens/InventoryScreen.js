@@ -415,7 +415,7 @@ const InventoryScreen = ({ navigation }) => {
 
   const handleAddMaterial = async () => {
     if (!newItem.nombre) return;
-    const dupName = inventory.some(i => String(i.nombre || '').trim().toLowerCase() === String(newItem.nombre).trim().toLowerCase());
+    const dupName = inventory.some(i => String(i.nombre || '').trim().toLowerCase().replace(/\s+/g, ' ') === String(newItem.nombre).trim().toLowerCase().replace(/\s+/g, ' '));
     if (dupName) {
       showAlert('Nombre duplicado', `Ya existe una materia prima llamada "${newItem.nombre}". Usa Editar stock para actualizarla en vez de crear otra.`);
       return;

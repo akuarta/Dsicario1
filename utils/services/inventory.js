@@ -56,7 +56,8 @@ export const normUsoKey = (v) => String(v || '').trim().toLowerCase().replace(/\
 export const usoTokens = (v) => String(v || '').split(/[,;]/).map(s => normUsoKey(s)).filter(Boolean);
 
 export const resolveUsoGroup = (almacen, ingredientName) => {
-  const key = normUsoKey(ingredientName);
+  // Si el ingrediente trae lista ('Freír, Cocinar'), manda el primer uso.
+  const key = usoTokens(ingredientName)[0] || normUsoKey(ingredientName);
   if (!key || !Array.isArray(almacen)) return [];
   const byUso = almacen.filter(a => usoTokens(a.uso).includes(key));
   if (byUso.length) return byUso;

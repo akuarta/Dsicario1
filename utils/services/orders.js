@@ -355,6 +355,10 @@ export const processInventoryDeduction = async (orderId, knownItems = null) => {
     // ese uso), primero el mas viejo (FIFO). Si el grupo no alcanza,
     // se descuenta lo disponible del grupo y queda en fallos (sin
     // marcar el pedido descontado): nada de numeros tapados en cero.
+    // Multi-uso: si dos usos del pedido caen en el mismo lote, las
+    // tomas se AGREGAN por lote y se escribe una sola vez por lote
+    // (nada de descontar dos veces sobre la misma foto del stock).
+    const lotTakes = new Map();
     for (const [key, totalToDeduct] of totals.entries()) {
       const grupo = sortUsoFifo(resolveUsoGroup(almacen || [], key));
       if (!grupo.length) {
@@ -367,23 +371,29 @@ export const processInventoryDeduction = async (orderId, knownItems = null) => {
         if (remaining <= 0) break;
         const usePorciones = (almacenItem.cantidadPorciones || 0) > 0;
         const current = usePorciones ? almacenItem.cantidadPorciones : (almacenItem.stockActual || 0);
-        if (!(current > 0)) continue;
-        const take = Math.min(current, remaining);
-        const next = current - take;
-        const payload = usePorciones
-          ? { 'cant. porcion': next }
-          : { 'cant. en almacen': next, 'cant. de salida': (almacenItem.salidas || 0) + take };
-        const res = await updateAlmacenItem(almacenItem.id, payload);
-        if (res?.success) {
-          result.deducted.push({ id: almacenItem.id, nombre: almacenItem.nombre, cantidad: take, uso: almacenItem.uso || key });
-          remaining -= take;
-        } else {
-          result.failed.push(almacenItem.nombre);
-        }
+        const yaApartado = lotTakes.get(almacenItem.id)?.take || 0;
+        const disponible = current - yaApartado;
+        if (!(disponible > 0)) continue;
+        const take = Math.min(disponible, remaining);
+        const prev = lotTakes.get(almacenItem.id);
+        lotTakes.set(almacenItem.id, { item: almacenItem, take: (prev?.take || 0) + take, usePorciones, current });
+        remaining -= take;
       }
       if (remaining > 0) {
         console.warn(`[INVENTARIO] Grupo "${key}" insuficiente: faltan ${remaining}`);
         result.failed.push(key);
+      }
+    }
+    for (const { item: almacenItem, take, usePorciones, current } of lotTakes.values()) {
+      const next = current - take;
+      const payload = usePorciones
+        ? { 'cant. porcion': next }
+        : { 'cant. en almacen': next, 'cant. de salida': (almacenItem.salidas || 0) + take };
+      const res = await updateAlmacenItem(almacenItem.id, payload);
+      if (res?.success) {
+        result.deducted.push({ id: almacenItem.id, nombre: almacenItem.nombre, cantidad: take, uso: almacenItem.uso || '' });
+      } else {
+        result.failed.push(almacenItem.nombre);
       }
     }
 
@@ -442,6 +452,9 @@ export const restoreSoldInventory = async (orderId) => {
         totals.set(key, (totals.get(key) || 0) + total);
       }
     }
+    // Agregar por lote antes de escribir (varios usos del mismo
+    // lote no se pisan entre si; una escritura por lote).
+    const lotAdds = new Map();
     for (const [key, totalToRestore] of totals.entries()) {
       const grupo = sortUsoFifo(resolveUsoGroup(almacen || [], key));
       const primero = grupo[0];
@@ -449,6 +462,10 @@ export const restoreSoldInventory = async (orderId) => {
         result.failed.push(key);
         continue;
       }
+      const prev = lotAdds.get(primero.id);
+      lotAdds.set(primero.id, { item: primero, add: (prev?.add || 0) + totalToRestore });
+    }
+    for (const { item: primero, add: totalToRestore } of lotAdds.values()) {
       const usePorciones = (primero.cantidadPorciones || 0) > 0;
       const current = usePorciones ? primero.cantidadPorciones : (primero.stockActual || 0);
       const payload = usePorciones
@@ -456,7 +473,7 @@ export const restoreSoldInventory = async (orderId) => {
         : { 'cant. en almacen': current + totalToRestore, 'cant. de salida': Math.max(0, (primero.salidas || 0) - totalToRestore) };
       const res = await updateAlmacenItem(primero.id, payload);
       if (res?.success) {
-        result.restored.push({ id: primero.id, nombre: primero.nombre, cantidad: totalToRestore, uso: primero.uso || key });
+        result.restored.push({ id: primero.id, nombre: primero.nombre, cantidad: totalToRestore, uso: primero.uso || '' });
       } else {
         result.failed.push(primero.nombre);
       }
