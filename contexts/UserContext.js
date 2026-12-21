@@ -208,6 +208,11 @@ export const UserProvider = ({ children }) => {
     const timer = setInterval(beat, 150000);
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') beat();
+      else if (state === 'background' || state === 'inactive') {
+        // Al salir de la app ya no es "En línea" en el servidor (no
+        // esperar a que venza el TTL para verlo fuera).
+        setUserOnlineStatus(userId || user.uid, false, email, username).catch(() => {});
+      }
     });
 
     return () => {

@@ -13,6 +13,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useUser } from '../contexts/UserContext';
 import { ProductsContext, useCart } from '../contexts/AppContext';
 import { markHomeReady, whenHomeReady } from '../utils/apiCore';
+import { showAlert } from '../utils/showAlert';
 
 import InicioStack from './InicioStack';
 import CartStack from './CartStack';
@@ -275,13 +276,14 @@ const DrawerNavigator = () => {
   const roleLow = role ? role.toLowerCase() : '';
   const isAdmin = roleLow.includes('admin') || roleLow === 'owner';
 
-  // Botón atrás estilo OpenCode (pedido del propietario):
+  // Botón atrás estilo OpenCode (pedido del propietario), nativo y web:
   // - En una pantalla que no es el Inicio: abre el drawer (no salta al Inicio).
   // - Con el drawer abierto: lo cierra y vuelve al Inicio.
   // - Ya en el Inicio: doble atrás confirma la salida.
   // Si un stack interno puede retroceder (detalle, editores), manda el pop normal.
+  // En web se intercepta el popstate en captura (antes que el historial de
+  // React Navigation) y se revierte con forward() solo al manejar la acción.
   useEffect(() => {
-    if (Platform.OS === 'web') return undefined;
     let lastExitPress = 0;
     const leafOf = (state) => {
       let s = state;
@@ -296,31 +298,52 @@ const DrawerNavigator = () => {
       }
       return { leaf, stackCanPop };
     };
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+    const decide = () => {
       const nav = navigationRef.current;
-      if (!nav) return false;
+      if (!nav) return 'default';
       const root = nav.getState();
       const drawerState = root.routes[root.index ?? 0]?.state;
-      if (!drawerState) return false;
+      if (!drawerState) return 'default';
       const { leaf, stackCanPop } = leafOf(drawerState);
       if (drawerState.status === 'open') {
         nav.dispatch(DrawerActions.closeDrawer());
         if (leaf !== 'InicioTab') nav.navigate('MainTabs', { screen: 'InicioTab' });
-        return true;
+        return 'handled';
       }
-      if (stackCanPop) return false;
+      if (stackCanPop) return 'default';
       if (leaf !== 'InicioTab') {
         nav.dispatch(DrawerActions.openDrawer());
-        return true;
+        return 'handled';
       }
       const now = Date.now();
-      if (now - lastExitPress < 2000) {
+      if (now - lastExitPress < 2000) return 'exit';
+      lastExitPress = now;
+      if (Platform.OS === 'web') showAlert('DSicario', 'Presiona otra vez para salir');
+      else ToastAndroid.show('Presiona otra vez para salir', ToastAndroid.SHORT);
+      return 'handled';
+    };
+    if (Platform.OS === 'web') {
+      let suppress = false;
+      const onPop = (e) => {
+        if (suppress) { suppress = false; return; }
+        const act = decide();
+        if (act === 'handled') {
+          suppress = true;
+          e.stopPropagation();
+          window.history.forward();
+        }
+        // 'exit' o 'default': se deja seguir el pop del historial.
+      };
+      document.addEventListener('popstate', onPop, true);
+      return () => document.removeEventListener('popstate', onPop, true);
+    }
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      const act = decide();
+      if (act === 'exit') {
         BackHandler.exitApp();
         return true;
       }
-      lastExitPress = now;
-      ToastAndroid.show('Presiona otra vez para salir', ToastAndroid.SHORT);
-      return true;
+      return act === 'handled';
     });
     return () => sub.remove();
   }, []);

@@ -200,7 +200,7 @@ const OwnerHomeScreen = ({ navigation }) => {
       // Disponible = switch PERSONAL del empleado.
       // Activo    = autorizado por el Owner.
       const lastSeen = parseStamp(u['Ultima_Conexion'] ?? u.ultima_conexion ?? u['Última_Conexión']);
-      const enLinea = !!online && !!lastSeen && (nowTick - lastSeen.getTime()) <= ttlMin * 60000;
+      const enLinea = !!online && !!lastSeen && (nowTick - lastSeen.getTime()) >= -60000 && (nowTick - lastSeen.getTime()) <= ttlMin * 60000;
       const disponible = parseOnline(u['Disponible_Trabajo'] ?? u.disponible_trabajo);
       // Activo = autorizado por el Owner. Se usa la columna existente
       // `activo?` (la misma del switch en Gestión de Usuarios); si aún
@@ -370,7 +370,7 @@ const OwnerHomeScreen = ({ navigation }) => {
       if (!key) continue;
       const online = parseOnline(u['Online?'] ?? u.online ?? u.Online);
       const lastSeenC = parseStamp(u['Ultima_Conexion'] ?? u.ultima_conexion ?? u['Última_Conexión']);
-      const enLinea = !!online && !!lastSeenC && (nowTick - lastSeenC.getTime()) <= ttlMinC * 60000;
+      const enLinea = !!online && !!lastSeenC && (nowTick - lastSeenC.getTime()) >= -60000 && (nowTick - lastSeenC.getTime()) <= ttlMinC * 60000;
       const prev = clientByKey.get(key);
       if (prev) { prev.online = prev.online || online; prev.enLinea = prev.enLinea || enLinea; continue; }
       clientByKey.set(key, {

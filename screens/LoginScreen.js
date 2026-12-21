@@ -66,7 +66,10 @@ const LoginScreen = () => {
   const handleLogin = async () => {
     if (!email || !password) { showAlert('Atención', 'Por favor ingresa tus credenciales'); return; }
     if (Platform.OS === 'web') { try { await NotificationService.requestPermissions(); } catch (e) {} }
-    try { await signIn(email, password); } catch (err) { console.log('Login Error:', err.message); }
+    try { await signIn(email, password); } catch (err) {
+      console.log('Login Error:', err.message);
+      showAlert('No pudimos iniciar sesión', err?.message || 'Verifica tu correo y contraseña e intenta de nuevo.');
+    }
   };
 
   const handleGoogleLogin = async () => {
