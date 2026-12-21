@@ -325,7 +325,8 @@ const DrawerNavigator = () => {
       const { leaf, stackCanPop } = leafOf(drawerState);
       // El Drawer esta anidado bajo la ruta raiz: despachar con target
       // explicito o la accion no lo alcanza y no abre/cierra nada.
-      const drawerKey = root.routes[root.index ?? 0]?.key;
+      // OJO: el target es la KEY DEL NAVEGADOR drawer, no de la ruta.
+      const drawerKey = drawerState.key;
       if (drawerState.status === 'open') {
         nav.dispatch({ ...DrawerActions.closeDrawer(), target: drawerKey });
         if (leaf !== 'InicioTab') nav.navigate('MainTabs', { screen: 'InicioTab' });
@@ -374,7 +375,7 @@ const DrawerNavigator = () => {
         const nav = navigationRef.current;
         if (!nav) return;
         const root = nav.getState();
-        const dk = root.routes[root.index ?? 0]?.key;
+        const dk = root.routes[root.index ?? 0]?.state?.key;
         nav.dispatch({ ...DrawerActions.openDrawer(), target: dk });
       };
       document.addEventListener('popstate', onPop, true);
