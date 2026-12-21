@@ -305,14 +305,17 @@ const DrawerNavigator = () => {
       const drawerState = root.routes[root.index ?? 0]?.state;
       if (!drawerState) return 'default';
       const { leaf, stackCanPop } = leafOf(drawerState);
+      // El Drawer esta anidado bajo la ruta raiz: despachar con target
+      // explicito o la accion no lo alcanza y no abre/cierra nada.
+      const drawerKey = root.routes[root.index ?? 0]?.key;
       if (drawerState.status === 'open') {
-        nav.dispatch(DrawerActions.closeDrawer());
+        nav.dispatch({ ...DrawerActions.closeDrawer(), target: drawerKey });
         if (leaf !== 'InicioTab') nav.navigate('MainTabs', { screen: 'InicioTab' });
         return 'handled';
       }
       if (stackCanPop) return 'default';
       if (leaf !== 'InicioTab') {
-        nav.dispatch(DrawerActions.openDrawer());
+        nav.dispatch({ ...DrawerActions.openDrawer(), target: drawerKey });
         return 'handled';
       }
       const now = Date.now();
@@ -329,21 +332,30 @@ const DrawerNavigator = () => {
       // segundo atrás confirmado salta la centinela (go(-2)) y sale.
       try { window.history.pushState({ __dsBackSentinel: true }, '', window.location.href); } catch (e) {}
       let suppress = false;
+      let lastHandledAt = 0;
       const onPop = (e) => {
         if (suppress) { suppress = false; return; }
+        const now = Date.now();
+        if (now - lastHandledAt < 300) return;
         const act = decide();
         if (act === 'handled') {
+          lastHandledAt = now;
           suppress = true;
           e.stopPropagation();
           window.history.forward();
         } else if (act === 'exit') {
+          lastHandledAt = now;
           e.stopPropagation();
           try { window.history.go(-2); } catch (err) {}
         }
         // 'default': se deja seguir el pop del historial (lo procesa RN).
       };
       document.addEventListener('popstate', onPop, true);
-      return () => document.removeEventListener('popstate', onPop, true);
+      window.addEventListener('popstate', onPop, true);
+      return () => {
+        document.removeEventListener('popstate', onPop, true);
+        window.removeEventListener('popstate', onPop, true);
+      };
     }
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       const act = decide();
