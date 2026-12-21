@@ -494,7 +494,8 @@ const InventoryScreen = ({ navigation }) => {
         'cant. en almacen': newStock,
         'cant. entrada': (selectedItem.entradas || 0) + addedQty,
         'Coste unitario': newPrice,
-        'cant. de und.': (selectedItem.cantidadUnidades || 0) + addedQty * (parseFloat(selectedItem.unidadesPorEmpaque) || 1)
+        'cant. de und.': (selectedItem.cantidadUnidades || 0) + addedQty * (parseFloat(selectedItem.unidadesPorEmpaque) || 1),
+        'cant. porcion': (selectedItem.cantidadPorciones || 0) + addedQty * (parseFloat(selectedItem.unidadesPorEmpaque) || 1) * (parseFloat(selectedItem.porcionesPorUnidad) || 1)
       };
 
       const result = await updateAlmacenItem(selectedItem.id, payload);
@@ -536,6 +537,7 @@ const InventoryScreen = ({ navigation }) => {
       const undVal = parseFloat(editData.unidades);
       if (!Number.isNaN(undVal) && String(editData.unidades).trim() !== '') {
         updPayload['cant. de und.'] = undVal;
+        updPayload['cant. porcion'] = undVal * (parseFloat(selectedItem.porcionesPorUnidad) || 1);
       }
       const result = await updateAlmacenItem(selectedItem.id, updPayload);
       if (result?.success) {
