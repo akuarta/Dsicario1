@@ -51,6 +51,24 @@ const Stack = createStackNavigator();
 // Deep links: dsicario://carrito, dsicario://rider, dsicario://chat?orderId=.. etc.
 // La config JS funciona en el acto; en Android el sistema entrega el intent
 // a la app solo si el manifiesto registra el esquema (prebuild).
+// Atrás web: si React Navigation ya procesó el popstate y aterrizó en
+// Inicio desde otra pantalla, abrimos el drawer justo después (el
+// handler en captura no siempre llega antes que el de RN).
+let __prevLeafForBack = null;
+let __pendingDrawerAfterPop = false;
+let __pendingDrawerAt = 0;
+const leafNameOfState = (state) => {
+  let s = state;
+  let leaf = null;
+  while (s) {
+    const r = s.routes?.[s.index ?? 0];
+    if (!r) break;
+    leaf = r.name;
+    s = r.state;
+  }
+  return leaf;
+};
+
 const linking = {
   prefixes: ['dsicario://'],
   config: {
@@ -350,11 +368,22 @@ const DrawerNavigator = () => {
         }
         // 'default': se deja seguir el pop del historial (lo procesa RN).
       };
+      const onPopAfter = () => {
+        if (!__pendingDrawerAfterPop || Date.now() - __pendingDrawerAt > 600) return;
+        __pendingDrawerAfterPop = false;
+        const nav = navigationRef.current;
+        if (!nav) return;
+        const root = nav.getState();
+        const dk = root.routes[root.index ?? 0]?.key;
+        nav.dispatch({ ...DrawerActions.openDrawer(), target: dk });
+      };
       document.addEventListener('popstate', onPop, true);
       window.addEventListener('popstate', onPop, true);
+      window.addEventListener('popstate', onPopAfter);
       return () => {
         document.removeEventListener('popstate', onPop, true);
         window.removeEventListener('popstate', onPop, true);
+        window.removeEventListener('popstate', onPopAfter);
       };
     }
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -474,6 +503,12 @@ const AppNavigator = () => {
       try { window.history.pushState({ __dsBackSentinel: true }, '', window.location.href); } catch (e) {}
     }
     try {
+      const leafNow = leafNameOfState(state);
+      if (leafNow === 'InicioTab' && __prevLeafForBack && __prevLeafForBack !== 'InicioTab') {
+        __pendingDrawerAfterPop = true;
+        __pendingDrawerAt = Date.now();
+      }
+      if (leafNow) __prevLeafForBack = leafNow;
       const route = state?.routes?.[state.index ?? 0];
       const name = route?.name || '';
       // Solo persistir rutas de la app ya montada (Main), nunca Login.
