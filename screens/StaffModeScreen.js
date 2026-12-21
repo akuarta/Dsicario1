@@ -1,13 +1,15 @@
-import React, { useMemo } from 'react';
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
-  ScrollView, 
-  TouchableOpacity, 
+import React, { useMemo, useState, useRef, useEffect } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
   StatusBar,
   Dimensions,
-  Platform
+  Platform,
+  Animated,
+  Modal
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -27,6 +29,37 @@ const StaffModeScreen = () => {
   const navigation = useNavigation();
   const { role, email, username, isClientMode, setIsClientMode } = useUser();
   const { activeStaffMode, setActiveStaffMode } = useCart();
+  // Animación de cambio de modo (mismo patrón que el overlay de
+  // Modo Cliente en UserContext): tarjeta con icono girando.
+  const [switchingMode, setSwitchingMode] = useState(null);
+  const overlayOpacity = useRef(new Animated.Value(0)).current;
+  const cardScale = useRef(new Animated.Value(0.85)).current;
+  const spinAnim = useRef(new Animated.Value(0)).current;
+  const switchTimerRef = useRef(null);
+  useEffect(() => () => { if (switchTimerRef.current) clearTimeout(switchTimerRef.current); }, []);
+  const cambiarModo = (mode) => {
+    if (switchingMode) return;
+    const turningOff = activeStaffMode === mode.id;
+    setSwitchingMode({ ...mode, turningOff });
+    overlayOpacity.setValue(0);
+    cardScale.setValue(0.85);
+    spinAnim.setValue(0);
+    Animated.parallel([
+      Animated.timing(overlayOpacity, { toValue: 1, duration: 240, useNativeDriver: true }),
+      Animated.spring(cardScale, { toValue: 1, friction: 6, tension: 90, useNativeDriver: true }),
+    ]).start();
+    Animated.timing(spinAnim, { toValue: 1, duration: 850, useNativeDriver: true }).start();
+    switchTimerRef.current = setTimeout(() => {
+      setActiveStaffMode(mode.id);
+      Animated.parallel([
+        Animated.timing(overlayOpacity, { toValue: 0, duration: 220, useNativeDriver: true }),
+        Animated.timing(cardScale, { toValue: 0.9, duration: 220, useNativeDriver: true }),
+      ]).start(() => {
+        setSwitchingMode(null);
+        navigation.navigate('MainTabs', { screen: turningOff ? 'InicioTab' : mode.screen });
+      });
+    }, 900);
+  };
 
   const roleLow = role ? role.toLowerCase() : '';
   const isAdmin = roleLow.includes('admin') || roleLow === 'owner';
@@ -276,10 +309,7 @@ const StaffModeScreen = () => {
               <TouchableOpacity 
                 key={mode.id} 
                 activeOpacity={0.8}
-                onPress={() => {
-                  setActiveStaffMode(mode.id);
-                  navigation.navigate('MainTabs', { screen: mode.screen });
-                }}
+                onPress={() => cambiarModo(mode)}
               >
                 <View style={[
                   styles.modeCard, 
@@ -313,6 +343,31 @@ const StaffModeScreen = () => {
 
         <View style={{ height: 60 }} />
       </ScrollView>
+
+      {/* Transición animada al cambiar de modo de empleado */}
+      <Modal visible={!!switchingMode} transparent animationType="none" statusBarTranslucent>
+        <Animated.View style={{ flex: 1, backgroundColor: 'rgba(10,10,14,0.88)', justifyContent: 'center', alignItems: 'center', opacity: overlayOpacity, padding: 24 }}>
+          <Animated.View style={{ width: '100%', maxWidth: 340, alignItems: 'center', transform: [{ scale: cardScale }] }}>
+            <View style={{ width: '100%', paddingVertical: 36, paddingHorizontal: 24, alignItems: 'center', borderRadius: 32, borderWidth: 1.5, borderColor: (switchingMode?.color || colors.primary) + '73', backgroundColor: 'rgba(26,26,34,0.95)' }}>
+              <Animated.View style={{
+                width: 120, height: 120, borderRadius: 60,
+                backgroundColor: (switchingMode?.color || colors.primary) + '26',
+                borderWidth: 2, borderColor: (switchingMode?.color || colors.primary) + '88',
+                alignItems: 'center', justifyContent: 'center', marginBottom: 26,
+                transform: [{ rotate: spinAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }],
+              }}>
+                <MaterialCommunityIcons name={switchingMode?.icon || 'pot-steam'} size={48} color={switchingMode?.color || colors.primary} />
+              </Animated.View>
+              <Text style={{ color: '#FFF', fontSize: 24, fontWeight: '900', letterSpacing: 0.5, textAlign: 'center', marginBottom: 8 }}>
+                {switchingMode?.turningOff ? 'Saliendo de' : 'Cambiando a'}
+              </Text>
+              <Text style={{ fontSize: 20, fontWeight: '800', color: switchingMode?.color || colors.primary, textTransform: 'uppercase', letterSpacing: 1, textAlign: 'center' }}>
+                {switchingMode?.label || ''}
+              </Text>
+            </View>
+          </Animated.View>
+        </Animated.View>
+      </Modal>
     </SafeAreaView>
   );
 };

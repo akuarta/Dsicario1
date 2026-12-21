@@ -285,8 +285,13 @@ const KitchenScreen = ({ navigation }) => {
   return (
     <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
       <View style={styles.header}>
-        <TouchableOpacity 
-          onPress={() => navigation.openDrawer()} 
+        <TouchableOpacity
+          onPress={() => {
+            // Desde la pestaña Inicio (componente Cocina directo) el
+            // openDrawer propio puede no existir: subir al Drawer padre.
+            if (typeof navigation.openDrawer === 'function') navigation.openDrawer();
+            else navigation.getParent()?.openDrawer?.();
+          }}
           style={styles.backButton}
         >
           <Ionicons name="menu" size={26} color={colors.text.primary} />
