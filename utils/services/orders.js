@@ -3,6 +3,7 @@ import { ref } from 'firebase/storage';
 import { pendingUpdates, UPDATE_LOCK_MS, apiCache, API_TTL_MS, gasPost, fetchWholeData, STATUS_MAP, queueOfflineAction, resolveSheetData, getRobustProp, getNextId, apiState, purgeOrderFromAllDataCache, getOrderSaveMode, insertOrderIntoAllDataCache, fetchSheetRows } from '../apiCore';
 import { blacklistUser, setUserOnlineStatus } from './users';
 import { fetchAlmacen, updateAlmacenItem, fetchRecetas, resolveUsoGroup, sortUsoFifo } from './inventory';
+import { showAlert } from '../showAlert';
 import { geocodeAddress } from './geo';
 
 /**
@@ -151,6 +152,8 @@ export const updateOrderStatus = async (orderId, newStatus, extraData = {}, sile
     // Pedido formal cancelado: su trato ligado tambien se marca cancelado.
     if (['cancelled', 'cancelado_cliente'].includes(newStatus)) {
       syncTratoCancel(idStr).catch(() => {});
+      // Si ya se habia descontado (entró a cocina), reponer el grupo.
+      restoreSoldInventory(idStr).catch(err => console.warn('[INVENTARIO] reposicion al cancelar:', err?.message || err));
     }
 
     // 📢 Crear notificación local
@@ -187,9 +190,15 @@ export const updateOrderStatus = async (orderId, newStatus, extraData = {}, sile
     // respaldo al completar/pagar pedidos que saltaron preparacion.
     if (newStatus === 'preparing' || newStatus === 'completed' || newStatus === 'paid') {
       console.log(`🚀 [INVENTARIO] Pedido ${idStr} ${newStatus === 'preparing' ? 'entró a cocina' : 'completado'}. Iniciando deducción automática...`);
-      processInventoryDeduction(idStr).catch(err =>
-        console.error('❌ [INVENTARIO] Fallo en deducción automática:', err)
-      );
+      processInventoryDeduction(idStr)
+        .then((res) => {
+          if (res && !res.success && !res.skipped) {
+            showAlert('Inventario', `No se descontó todo el inventario del pedido ${idStr}. Revisa Inventario (grupo por uso): ${(res.failed || []).join(', ')}.`);
+          }
+        })
+        .catch(err =>
+          console.error('❌ [INVENTARIO] Fallo en deducción automática:', err)
+        );
     }
 
     // 🚀 [AUTO-COMISION] Si el pedido se marca como ENTREGADO, procesar pago al repartidor
@@ -392,6 +401,78 @@ export const processInventoryDeduction = async (orderId, knownItems = null) => {
     console.log(`[INVENTARIO] Deduccion ${cleanId}: ${result.deducted.length} insumos, fallos ${result.failed.length}`);
   } catch (error) {
     console.warn('[INVENTARIO] Error en deduccion:', error?.message || error);
+  }
+  return result;
+};
+
+// Reposición al cancelar un pedido YA descontado (entró a cocina):
+// devuelve el total de cada uso al lote más viejo del grupo (FIFO,
+// mismo criterio que el descuento) y marca el pedido como no
+// descontado. Si nunca se descontó, no toca nada.
+export const restoreSoldInventory = async (orderId) => {
+  const result = { success: false, restored: [], failed: [], skipped: false };
+  try {
+    const cleanId = String(orderId).split('.')[0].trim();
+    const details = await fetchOrderDetails(cleanId).catch(() => null);
+    if (details?.inventarioDescontado !== 'SI') {
+      result.skipped = true;
+      result.success = true;
+      return result;
+    }
+    const productos = details?.productos || details?.items || [];
+    if (!productos.length) {
+      result.failed.push('sin_detalle');
+      return result;
+    }
+    const [recetas, almacen] = await Promise.all([fetchRecetas(), fetchAlmacen()]);
+    const totals = new Map();
+    for (const prod of productos) {
+      const productName = String(prod.nombre || prod.name || '').trim();
+      const quantity = parseFloat(prod.cantidad || prod.quantity) || 1;
+      if (!productName) continue;
+      const receta = (recetas || []).filter(r =>
+        String(getRobustProp(r, 'productos terminados') || getRobustProp(r, 'Producto') || '').toLowerCase().trim() === productName.toLowerCase()
+      );
+      for (const ing of receta) {
+        const ingredientName = String(getRobustProp(ing, 'ingrediente') || getRobustProp(ing, 'Ingrediente') || '').trim();
+        const amountPerUnit = parseFloat(getRobustProp(ing, 'cant. pocion') || getRobustProp(ing, 'Cantidad') || getRobustProp(ing, 'cantidad')) || 0;
+        const total = amountPerUnit * quantity;
+        if (!ingredientName || total <= 0) continue;
+        const key = ingredientName.toLowerCase().replace(/\s+/g, ' ').trim();
+        totals.set(key, (totals.get(key) || 0) + total);
+      }
+    }
+    for (const [key, totalToRestore] of totals.entries()) {
+      const grupo = sortUsoFifo(resolveUsoGroup(almacen || [], key));
+      const primero = grupo[0];
+      if (!primero) {
+        result.failed.push(key);
+        continue;
+      }
+      const usePorciones = (primero.cantidadPorciones || 0) > 0;
+      const current = usePorciones ? primero.cantidadPorciones : (primero.stockActual || 0);
+      const payload = usePorciones
+        ? { 'cant. porcion': current + totalToRestore }
+        : { 'cant. en almacen': current + totalToRestore, 'cant. de salida': Math.max(0, (primero.salidas || 0) - totalToRestore) };
+      const res = await updateAlmacenItem(primero.id, payload);
+      if (res?.success) {
+        result.restored.push({ id: primero.id, nombre: primero.nombre, cantidad: totalToRestore, uso: primero.uso || key });
+      } else {
+        result.failed.push(primero.nombre);
+      }
+    }
+    if (result.failed.length === 0) {
+      await gasPost({
+        action: 'UPSERT',
+        sheet: 'Pedidos',
+        idField: 'ID_Pedido',
+        data: { 'ID_Pedido': cleanId, 'Inventario_Descontado': 'NO' },
+      }).catch(() => null);
+      result.success = true;
+    }
+    console.log(`[INVENTARIO] Reposicion ${cleanId}: ${result.restored.length} insumos, fallos ${result.failed.length}`);
+  } catch (error) {
+    console.warn('[INVENTARIO] Error en reposicion:', error?.message || error);
   }
   return result;
 };

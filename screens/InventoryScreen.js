@@ -415,6 +415,11 @@ const InventoryScreen = ({ navigation }) => {
 
   const handleAddMaterial = async () => {
     if (!newItem.nombre) return;
+    const dupName = inventory.some(i => String(i.nombre || '').trim().toLowerCase() === String(newItem.nombre).trim().toLowerCase());
+    if (dupName) {
+      showAlert('Nombre duplicado', `Ya existe una materia prima llamada "${newItem.nombre}". Usa Editar stock para actualizarla en vez de crear otra.`);
+      return;
+    }
     const dupNew = dupBarcodeFor(newItem.codigoBarras);
     if (dupNew) {
       showAlert('Código duplicado', `Ese código ya pertenece a "${dupNew.nombre}".`);
@@ -1642,13 +1647,13 @@ const InventoryScreen = ({ navigation }) => {
                   <Text style={styles.summaryTitle}>RESUMEN DE CÁLCULO</Text>
                   <View style={styles.summaryRow}>
                     <MaterialCommunityIcons name="calculator" size={14} color={colors.textSecondary} />
-                    <Text style={styles.summaryText}>
+                    <Text style={[styles.summaryText, { color: colors.text.secondary }]}>
                       Stock: <Text style={{fontWeight:'bold'}}>{newItem.cantidadEmpaque || 0}</Text> {newItem.tipoEmpaque || 'empaques'} × <Text style={{fontWeight:'bold'}}>{newItem.unidadesPorEmpaque || 0}</Text> unds = <Text style={{color: colors.primary, fontWeight:'bold'}}>{newItem.cantDeUnd || 0} unidades totales</Text>
                     </Text>
                   </View>
                   <View style={styles.summaryRow}>
                     <MaterialCommunityIcons name="chart-pie" size={14} color={colors.textSecondary} />
-                    <Text style={styles.summaryText}>
+                    <Text style={[styles.summaryText, { color: colors.text.secondary }]}>
                       Rendimiento: <Text style={{fontWeight:'bold'}}>{newItem.cantDeUnd || 0}</Text> unds × <Text style={{fontWeight:'bold'}}>{newItem.porcionesPorUnidad || 0}</Text> {newItem.tipoPorcion || 'porc.'} = <Text style={{color: '#4ECDC4', fontWeight:'bold'}}>{newItem.cantPorcion || 0} porciones listas</Text>
                     </Text>
                   </View>
@@ -1733,7 +1738,7 @@ const InventoryScreen = ({ navigation }) => {
               </View>
 
               <View style={[styles.calculationSummary, { marginTop: 10 }]}>
-                <Text style={styles.summaryText}>
+                <Text style={[styles.summaryText, { color: colors.text.secondary }]}>
                   Incremento de Valor: <Text style={{color: colors.primary, fontWeight:'bold'}}>{formatPrice((parseFloat(restockData.cantidad) || 0) * (parseFloat(restockData.precio) || 0))}</Text>
                 </Text>
               </View>

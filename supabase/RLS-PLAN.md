@@ -167,3 +167,18 @@ se tocan en ninguna fase: RLS solo gobierna acceso, nunca el contenido.
   secretas de servidor (service role solo en GAS, jamás en la app).
 - R2 (verificación de transferencia por el propietario) y R4 (animación en
   toda petición): reglas de origen anotadas, se implementan en su propio lote.
+
+## 8. Principio Flag del propietario (punto 1, fase de seguridad)
+
+Definido por el propietario: **la llave de acceso a las APIs (Supabase y
+Google) la otorga su cuenta de usuario**. Sin el correo del propietario
+autenticado (claim `email` del JWT del puente Firebase→Supabase), nadie —
+aunque tenga la URL del proyecto y la llave pública — puede validar ni
+acceder a la base de datos.
+
+En RLS esto se expresa como: políticas por rol donde el Owner/Admin
+verifica su correo contra el correo propietario configurado en el
+servidor, y el resto de roles solo accede a lo suyo (pedidos propios,
+catálogo público, etc.). La llave pública sola = 0 filas (checklist §5).
+Este principio se implementa en la fase de seguridad (RLS Fase 1 en
+adelante), no en la app: en el cliente no se confía en ningún flag local.
