@@ -456,6 +456,11 @@ const AppNavigator = () => {
   }, []);
   const routeNameRef = React.useRef('');
   const onNavStateChange = (state) => {
+    // Web: reponer la entrada centinela del atrás tras cada cambio de
+    // pantalla (RN la pisa con replaceState al navegar entre pestañas).
+    if (Platform.OS === 'web') {
+      try { window.history.pushState({ __dsBackSentinel: true }, '', window.location.href); } catch (e) {}
+    }
     try {
       const route = state?.routes?.[state.index ?? 0];
       const name = route?.name || '';
