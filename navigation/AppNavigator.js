@@ -323,6 +323,11 @@ const DrawerNavigator = () => {
       return 'handled';
     };
     if (Platform.OS === 'web') {
+      // Entrada centinela: sin ella, el primer atrás sale de la página
+      // sin disparar popstate útil. Con ella, el primer atrás cae en
+      // la centinela, lo revertimos con forward() y actuamos; el
+      // segundo atrás confirmado salta la centinela (go(-2)) y sale.
+      try { window.history.pushState({ __dsBackSentinel: true }, '', window.location.href); } catch (e) {}
       let suppress = false;
       const onPop = (e) => {
         if (suppress) { suppress = false; return; }
@@ -331,8 +336,11 @@ const DrawerNavigator = () => {
           suppress = true;
           e.stopPropagation();
           window.history.forward();
+        } else if (act === 'exit') {
+          e.stopPropagation();
+          try { window.history.go(-2); } catch (err) {}
         }
-        // 'exit' o 'default': se deja seguir el pop del historial.
+        // 'default': se deja seguir el pop del historial (lo procesa RN).
       };
       document.addEventListener('popstate', onPop, true);
       return () => document.removeEventListener('popstate', onPop, true);
