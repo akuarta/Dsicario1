@@ -148,6 +148,41 @@ const InventoryScreen = ({ navigation }) => {
     setCustomValue('');
     // El picker queda abierto: se pueden marcar varios usos y cerrar con Listo.
   };
+  // Casillas visibles de usos: cada uso es una pastilla con su ✕;
+  // el botón ＋ abre el desplegable múltiple (con ＋ de uso nuevo al pie).
+  const renderUsoChips = (target, dropdownStyle) => {
+    const cur = target === 'edit' ? editData.uso : newItem.uso;
+    const toks = String(cur || '').split(/[,;]/).map(s => s.trim()).filter(Boolean);
+    const setUso = (v) => {
+      if (target === 'edit') setEditData(prev => ({ ...prev, uso: v }));
+      else setNewItem(prev => ({ ...prev, uso: v }));
+    };
+    return (
+      <View>
+        {toks.length > 0 && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 8 }}>
+            {toks.map((t) => (
+              <View key={t} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.primary + '22', borderWidth: 1, borderColor: colors.primary + '55', borderRadius: 16, paddingHorizontal: 10, paddingVertical: 5, marginRight: 8, marginBottom: 6 }}>
+                <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>{t}</Text>
+                <TouchableOpacity onPress={() => setUso(toks.filter(x => normUsoKey(x) !== normUsoKey(t)).join(', '))} style={{ marginLeft: 6, padding: 2 }}>
+                  <FontAwesome5 name="times" size={11} color={colors.primary} />
+                </TouchableOpacity>
+              </View>
+            ))}
+          </View>
+        )}
+        <TouchableOpacity
+          style={dropdownStyle}
+          onPress={() => { setCustomValue(''); setActivePicker({ field: 'uso', target, options: usosExistentes, title: 'Usado como' }); }}
+        >
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text style={{ color: colors.text.secondary }}>{toks.length ? '+ Agregar otro uso' : 'Seleccionar...'}</Text>
+            <MaterialCommunityIcons name="chevron-down" size={18} color={colors.textSecondary} />
+          </View>
+        </TouchableOpacity>
+      </View>
+    );
+  };
 
   const loadInventory = useCallback(async (showLoading = true) => {
     if (!isAdmin) return;
@@ -220,8 +255,8 @@ const InventoryScreen = ({ navigation }) => {
   // Validar si el nombre ya existe
   useEffect(() => {
     if (newItem.nombre) {
-      const exists = inventory.some(item => 
-        item.nombre?.toLowerCase().trim() === newItem.nombre.toLowerCase().trim()
+      const exists = inventory.some(item =>
+        normUsoKey(item.nombre) === normUsoKey(newItem.nombre) && normUsoKey(newItem.nombre) !== ''
       );
       setNameExists(exists);
     } else {
@@ -266,11 +301,11 @@ const InventoryScreen = ({ navigation }) => {
   // sirve en crear, editar y asignar; si el codigo ya pertenece a
   // otro insumo se avisa y no se guarda duplicado.
   const dupBarcodeFor = (code, excludeId = null) => {
-    const c = String(code || '').trim().toLowerCase();
+    const c = String(code || '').replace(/[\s-]/g, '').toLowerCase();
     if (!c) return null;
     return inventory.find(i =>
       (!excludeId || String(i.id) !== String(excludeId)) &&
-      String(i.codigoBarras || '').trim().toLowerCase() === c
+      String(i.codigoBarras || '').replace(/[\s-]/g, '').toLowerCase() === c
     ) || null;
   };
   const dupNewBarcode = dupBarcodeFor(newItem.codigoBarras);
@@ -415,7 +450,7 @@ const InventoryScreen = ({ navigation }) => {
 
   const handleAddMaterial = async () => {
     if (!newItem.nombre) return;
-    const dupName = inventory.some(i => String(i.nombre || '').trim().toLowerCase().replace(/\s+/g, ' ') === String(newItem.nombre).trim().toLowerCase().replace(/\s+/g, ' '));
+    const dupName = inventory.some(i => normUsoKey(i.nombre) !== '' && normUsoKey(i.nombre) === normUsoKey(newItem.nombre));
     if (dupName) {
       showAlert('Nombre duplicado', `Ya existe una materia prima llamada "${newItem.nombre}". Usa Editar stock para actualizarla en vez de crear otra.`);
       return;
@@ -982,13 +1017,7 @@ const InventoryScreen = ({ navigation }) => {
               <Text style={{ fontSize: 11, color: '#FF6B6B', fontWeight: 'bold', marginBottom: 8 }}>⚠️ ESE CÓDIGO YA ESTÁ EN: {dupEditBarcode.nombre}</Text>
             )}
             <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }}>USADO COMO</Text>
-            <TouchableOpacity
-              style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, width: '100%', marginBottom: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
-              onPress={() => { setCustomValue(''); setActivePicker({ field: 'uso', target: 'edit', options: usosExistentes, title: 'Usado como' }); }}
-            >
-              <Text style={{ color: editData.uso ? colors.text.primary : colors.textSecondary }}>{editData.uso || 'Seleccionar...'}</Text>
-              <MaterialCommunityIcons name="chevron-down" size={18} color={colors.textSecondary} />
-            </TouchableOpacity>
+            {renderUsoChips('edit', { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, width: '100%', marginBottom: 16, justifyContent: 'center' })}
             <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }}>CATEGORÍA</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
               {['Directo', 'Indirecto', 'Servicio', 'Energia'].map((cat) => (
@@ -1432,17 +1461,7 @@ const InventoryScreen = ({ navigation }) => {
 
                 <View style={styles.formGroup}>
                   <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>USADO COMO</Text>
-                  <TouchableOpacity
-                    style={[styles.modalInput, { justifyContent: 'center', borderColor: colors.border }]}
-                    onPress={() => { setCustomValue(''); setActivePicker({ field: 'uso', target: 'new', options: usosExistentes, title: 'Usado como' }); }}
-                  >
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <Text style={{ color: newItem.uso ? colors.text.primary : colors.textSecondary }}>
-                        {newItem.uso || 'Seleccionar...'}
-                      </Text>
-                      <MaterialCommunityIcons name="chevron-down" size={18} color={colors.textSecondary} />
-                    </View>
-                  </TouchableOpacity>
+                  {renderUsoChips('new', [styles.modalInput, { justifyContent: 'center', borderColor: colors.border }])}
                 </View>
 
                 <View style={styles.formRow}>

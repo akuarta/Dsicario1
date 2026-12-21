@@ -49,7 +49,10 @@ export const fetchAlmacen = async () => {
 // y el descuento sale de todas las marcas/versiones con ese uso.
 // Compatibilidad: si el ingrediente llega por nombre exacto de un
 // insumo con uso, se descuenta de su grupo completo.
-export const normUsoKey = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+// Normalizacion fuerte para comparar usos/nombres: ignora espacios
+// (inicio, repetidos o entre palabras), mayusculas/minusculas,
+// camelCase, puntuacion y tildes ('Freír' = 'FREIR' = 'usoComo' estilo).
+export const normUsoKey = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 // Una materia puede tener MAS de un uso: se guarda como lista
 // separada por comas ('Freír, Cocinar') en el mismo campo uso.
