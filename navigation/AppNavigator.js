@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { View, Platform, KeyboardAvoidingView, ActivityIndicator, BackHandler, ToastAndroid } from 'react-native';
-import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
+import { NavigationContainer, DefaultTheme, DarkTheme, useNavigation } from '@react-navigation/native';
 import { navigationRef } from '../utils/navigationRef';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createStackNavigator } from '@react-navigation/stack';
@@ -54,6 +54,7 @@ const Stack = createStackNavigator();
 // Atrás web: si React Navigation ya procesó el popstate y aterrizó en
 // Inicio desde otra pantalla, abrimos el drawer justo después (el
 // handler en captura no siempre llega antes que el de RN).
+const drawerNavRef = { current: null };
 let __prevLeafForBack = null;
 let __pendingDrawerAfterPop = false;
 let __pendingDrawerAt = 0;
@@ -159,6 +160,8 @@ const MainTabs = () => {
   const { colors } = useTheme();
   const { role, isClientMode } = useUser();
   const { activeStaffMode } = useCart();
+  const tabNav = useNavigation();
+  useEffect(() => { drawerNavRef.current = tabNav.getParent?.() || tabNav; }, [tabNav]);
 
   useEffect(() => { markHomeReady(); }, []);
   const roleLow = role ? role.toLowerCase() : '';
@@ -331,13 +334,15 @@ const DrawerNavigator = () => {
       // OJO: el target es la KEY DEL NAVEGADOR drawer, no de la ruta.
       const drawerKey = drawerState.key;
       if (drawerState.status === 'open') {
-        nav.dispatch({ ...DrawerActions.closeDrawer(), target: drawerKey });
+        if (drawerNavRef.current?.closeDrawer) drawerNavRef.current.closeDrawer();
+        else nav.dispatch({ ...DrawerActions.closeDrawer(), target: drawerKey });
         if (leaf !== 'InicioTab') nav.navigate('MainTabs', { screen: 'InicioTab' });
         return 'handled';
       }
       if (stackCanPop) return 'default';
       if (leaf !== 'InicioTab') {
-        nav.dispatch({ ...DrawerActions.openDrawer(), target: drawerKey });
+        if (drawerNavRef.current?.openDrawer) drawerNavRef.current.openDrawer();
+        else nav.dispatch({ ...DrawerActions.openDrawer(), target: drawerKey });
         return 'handled';
       }
       const now = Date.now();
@@ -362,7 +367,10 @@ const DrawerNavigator = () => {
           const root0 = nav0?.getState();
           const ds0 = root0?.routes?.[root0.index ?? 0]?.state;
           const info0 = ds0 ? leafOf(ds0) : { leaf: 'sin-estado', stackCanPop: false };
-          showAlert('DEBUG BACK', `hoja=${info0.leaf} drawer=${ds0?.status || '?'} canPop=${info0.stackCanPop} entry=${JSON.stringify(e?.state || null).slice(0, 90)}`);
+          const b = document.createElement('div');
+          b.textContent = `DEBUG-BACK hoja=${info0.leaf} drawer=${ds0?.status || '?'} canPop=${info0.stackCanPop} navDrawer=${!!drawerNavRef.current?.openDrawer} entry=${JSON.stringify(e?.state || null).slice(0, 60)}`;
+          b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:999999;background:red;color:#fff;font-size:20px;padding:14px;text-align:center';
+          document.body.appendChild(b);
         } catch (err) {}
         const now = Date.now();
         if (now - lastHandledAt < 300) return;
@@ -391,7 +399,8 @@ const DrawerNavigator = () => {
           if (!nav) return;
           const root = nav.getState();
           const dk = root.routes[root.index ?? 0]?.state?.key;
-          nav.dispatch({ ...DrawerActions.openDrawer(), target: dk });
+          if (drawerNavRef.current?.openDrawer) drawerNavRef.current.openDrawer();
+          else nav.dispatch({ ...DrawerActions.openDrawer(), target: dk });
         }, 50);
       };
       document.addEventListener('popstate', onPop, true);
