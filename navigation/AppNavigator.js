@@ -357,13 +357,6 @@ const DrawerNavigator = () => {
       let lastHandledAt = 0;
       const onPop = (e) => {
         if (suppress) { suppress = false; return; }
-        try {
-          const nav0 = navigationRef.current;
-          const root0 = nav0?.getState();
-          const ds0 = root0?.routes?.[root0.index ?? 0]?.state;
-          const info0 = ds0 ? leafOf(ds0) : { leaf: 'sin-estado', stackCanPop: false };
-          showAlert('DEBUG BACK', `hoja=${info0.leaf} drawer=${ds0?.status || '?'} canPop=${info0.stackCanPop} entry=${JSON.stringify(e?.state || null).slice(0, 90)}`);
-        } catch (err) {}
         const now = Date.now();
         if (now - lastHandledAt < 300) return;
         const act = decide();
