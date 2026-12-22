@@ -13,6 +13,7 @@ import { useTutorial } from '../contexts/TutorialContext';
 import { useThemeMode } from '../contexts/ThemeContext';
 import { CONFIG } from '../constants/Config';
 import { saveBusinessInfo, setUserOnlineStatus, setUserAvailability } from '../utils/api';
+import { drawerNavRef } from '../utils/drawerNav';
 import { evalBusinessOpen } from '../utils/apiCore';
 
 const ProfileDrawerContent = (props) => {
@@ -28,6 +29,8 @@ const ProfileDrawerContent = (props) => {
   const tourProfileRef = useRef(null);
   const tourMenuRef = useRef(null);
   const tourOpenRef = useRef(null);
+
+  useEffect(() => { drawerNavRef.current = props.navigation; }, [props.navigation]);
 
   useEffect(() => {
     registerTarget('drawer-perfil', tourProfileRef);

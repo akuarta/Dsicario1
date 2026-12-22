@@ -14,6 +14,7 @@ import { useUser } from '../contexts/UserContext';
 import { ProductsContext, useCart } from '../contexts/AppContext';
 import { markHomeReady, whenHomeReady } from '../utils/apiCore';
 import { showAlert } from '../utils/showAlert';
+import { drawerNavRef } from '../utils/drawerNav';
 
 import InicioStack from './InicioStack';
 import CartStack from './CartStack';
@@ -54,7 +55,6 @@ const Stack = createStackNavigator();
 // Atrás web: si React Navigation ya procesó el popstate y aterrizó en
 // Inicio desde otra pantalla, abrimos el drawer justo después (el
 // handler en captura no siempre llega antes que el de RN).
-const drawerNavRef = { current: null };
 let __prevLeafForBack = null;
 let __pendingDrawerAfterPop = false;
 let __pendingDrawerAt = 0;
@@ -160,12 +160,7 @@ const MainTabs = () => {
   const { colors } = useTheme();
   const { role, isClientMode } = useUser();
   const { activeStaffMode } = useCart();
-  const tabNav = useNavigation();
-  useEffect(() => {
-    // MainTabs se monta como pantalla del Drawer: su navegacion ES la
-    // del drawer (con openDrawer). getParent() daria la raiz (sin el).
-    drawerNavRef.current = tabNav?.openDrawer ? tabNav : (tabNav.getParent?.() || tabNav);
-  }, [tabNav]);
+  const tabNav = useNavigation(); // (la navegacion del drawer vive en utils/drawerNav)
 
   useEffect(() => { markHomeReady(); }, []);
   const roleLow = role ? role.toLowerCase() : '';
@@ -366,16 +361,6 @@ const DrawerNavigator = () => {
       let lastHandledAt = 0;
       const onPop = (e) => {
         if (suppress) { suppress = false; return; }
-        try {
-          const nav0 = navigationRef.current;
-          const root0 = nav0?.getState();
-          const ds0 = root0?.routes?.[root0.index ?? 0]?.state;
-          const info0 = ds0 ? leafOf(ds0) : { leaf: 'sin-estado', stackCanPop: false };
-          const b = document.createElement('div');
-          b.textContent = `DEBUG-BACK hoja=${info0.leaf} drawer=${ds0?.status || '?'} canPop=${info0.stackCanPop} navDrawer=${!!drawerNavRef.current?.openDrawer} entry=${JSON.stringify(e?.state || null).slice(0, 60)}`;
-          b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:999999;background:red;color:#fff;font-size:20px;padding:14px;text-align:center';
-          document.body.appendChild(b);
-        } catch (err) {}
         const now = Date.now();
         if (now - lastHandledAt < 300) return;
         const act = decide();
