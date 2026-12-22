@@ -161,7 +161,11 @@ const MainTabs = () => {
   const { role, isClientMode } = useUser();
   const { activeStaffMode } = useCart();
   const tabNav = useNavigation();
-  useEffect(() => { drawerNavRef.current = tabNav.getParent?.() || tabNav; }, [tabNav]);
+  useEffect(() => {
+    // MainTabs se monta como pantalla del Drawer: su navegacion ES la
+    // del drawer (con openDrawer). getParent() daria la raiz (sin el).
+    drawerNavRef.current = tabNav?.openDrawer ? tabNav : (tabNav.getParent?.() || tabNav);
+  }, [tabNav]);
 
   useEffect(() => { markHomeReady(); }, []);
   const roleLow = role ? role.toLowerCase() : '';
@@ -333,7 +337,7 @@ const DrawerNavigator = () => {
       // explicito o la accion no lo alcanza y no abre/cierra nada.
       // OJO: el target es la KEY DEL NAVEGADOR drawer, no de la ruta.
       const drawerKey = drawerState.key;
-      if (drawerState.status === 'open') {
+      if (drawerState.status === 'open' || drawerState.open === true) {
         if (drawerNavRef.current?.closeDrawer) drawerNavRef.current.closeDrawer();
         else nav.dispatch({ ...DrawerActions.closeDrawer(), target: drawerKey });
         if (leaf !== 'InicioTab') nav.navigate('MainTabs', { screen: 'InicioTab' });
