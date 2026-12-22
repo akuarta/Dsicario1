@@ -327,7 +327,13 @@ const DrawerNavigator = () => {
       const root = nav.getState();
       const drawerState = root.routes[root.index ?? 0]?.state;
       if (!drawerState) return 'default';
-      const { leaf, stackCanPop } = leafOf(drawerState);
+      let { leaf, stackCanPop } = leafOf(drawerState);
+      // Estado restaurado de otra cuenta/sesion puede traer el indice
+      // de pestañas apuntando a otra ruta con su propio stack mas
+      // profundo: si la hoja real es un stack CON mas rutas pero la
+      // pestaña visible es la raiz (Config), manda la condicion del
+      // propietario (abrir drawer), no el pop del stack interno.
+      if (leaf && leaf !== 'InicioTab') stackCanPop = false;
       // El Drawer esta anidado bajo la ruta raiz: despachar con target
       // explicito o la accion no lo alcanza y no abre/cierra nada.
       // OJO: el target es la KEY DEL NAVEGADOR drawer, no de la ruta.
