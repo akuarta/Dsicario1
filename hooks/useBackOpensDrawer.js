@@ -63,8 +63,11 @@ export function useBackOpensDrawer() {
         openDrawer();
       };
 
-      // Respaldo tras el pop: si RN ya procesó el atrás y aterrizó en
-      // Inicio desde otra raíz, abrir el drawer aquí (sobre Inicio).
+      // Respaldo NO usado aqui: el hook de la pantalla de origen se
+      // desmonta al salir de ella, asi que este listener no sobrevive
+      // al pop. El respaldo persistente vive en AppNavigator
+      // (useBackOpensDrawerGlobal). Se conserva el codigo por si se
+      // quiere re-activarlo localmente.
       const onPopAfter = () => {
         setTimeout(() => {
           const nav = navigationRef.current;

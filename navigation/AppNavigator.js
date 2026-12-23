@@ -306,6 +306,34 @@ const DrawerNavigator = () => {
     drawerNavRef.current = drawerMeNav?.openDrawer ? drawerMeNav : (drawerMeNav.getParent?.() || drawerMeNav);
   }, [drawerMeNav]);
 
+  // Respaldo persistente tras el pop (solo web): si RN ya procesó el
+  // atrás y aterrizó en Inicio desde otra raíz del drawer, abrir el
+  // drawer aquí. Vive en el DrawerNavigator (no se desmonta al
+  // cambiar de pantalla, a diferencia del hook por pantalla).
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return undefined;
+    const onPopAfter = () => {
+      setTimeout(() => {
+        const nav = navigationRef.current;
+        if (!nav) return;
+        const root = nav.getState();
+        let s = root?.routes?.[root.index ?? 0]?.state;
+        let leaf = null;
+        while (s) {
+          const r = s.routes?.[s.index ?? 0];
+          if (!r) break;
+          leaf = r.name;
+          s = r.state;
+        }
+        if (leaf === 'InicioTab') {
+          if (drawerNavRef.current?.openDrawer) drawerNavRef.current.openDrawer();
+        }
+      }, 80);
+    };
+    window.addEventListener('popstate', onPopAfter);
+    return () => window.removeEventListener('popstate', onPopAfter);
+  }, []);
+
   // El atrás web lo maneja hooks/useBackOpensDrawer en cada pantalla
   // raíz del Drawer (MainTabs, Inventory) con useFocusEffect.
   // El handler global anterior competía con el historial de RN y se retiró.
