@@ -331,10 +331,8 @@ const DrawerNavigator = () => {
       const leaf = leafOfState(data?.state);
       if (leaf === 'InicioTab' && prevLeaf && prevLeaf !== 'InicioTab' && !opening) {
         opening = true;
-        setTimeout(() => {
-          opening = false;
-          if (drawerNavRef.current?.openDrawer) drawerNavRef.current.openDrawer();
-        }, 60);
+        if (drawerNavRef.current?.openDrawer) drawerNavRef.current.openDrawer();
+        setTimeout(() => { opening = false; }, 400);
       }
       if (leaf) prevLeaf = leaf;
     });
