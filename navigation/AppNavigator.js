@@ -15,6 +15,7 @@ import { ProductsContext, useCart } from '../contexts/AppContext';
 import { markHomeReady, whenHomeReady } from '../utils/apiCore';
 import { showAlert } from '../utils/showAlert';
 import { drawerNavRef } from '../utils/drawerNav';
+import { useBackOpensDrawer } from '../hooks/useBackOpensDrawer';
 
 import InicioStack from './InicioStack';
 import CartStack from './CartStack';
@@ -162,6 +163,7 @@ const MainTabs = () => {
   const { role, isClientMode } = useUser();
   const { activeStaffMode } = useCart();
   const tabNav = useNavigation(); // (la navegacion del drawer vive en utils/drawerNav)
+  useBackOpensDrawer();
 
   useEffect(() => { markHomeReady(); }, []);
   const roleLow = role ? role.toLowerCase() : '';
@@ -300,13 +302,9 @@ const DrawerNavigator = () => {
   const roleLow = role ? role.toLowerCase() : '';
   const isAdmin = roleLow.includes('admin') || roleLow === 'owner';
 
-  // Botón atrás estilo OpenCode (pedido del propietario), nativo y web:
-  // - En una pantalla que no es el Inicio: abre el drawer (no salta al Inicio).
-  // - Con el drawer abierto: lo cierra y vuelve al Inicio.
-  // - Ya en el Inicio: doble atrás confirma la salida.
-  // Si un stack interno puede retroceder (detalle, editores), manda el pop normal.
-  // En web se intercepta el popstate en captura (antes que el historial de
-  // React Navigation) y se revierte con forward() solo al manejar la acción.
+  // El atrás web lo maneja hooks/useBackOpensDrawer en cada pantalla
+  // raíz del Drawer (MainTabs, Inventory) con useFocusEffect.
+  // El handler global anterior competía con el historial de RN y se retiró.
   useEffect(() => {
     let lastExitPress = 0;
     const leafOf = (state) => {
@@ -361,57 +359,7 @@ const DrawerNavigator = () => {
       else ToastAndroid.show('Presiona otra vez para salir', ToastAndroid.SHORT);
       return 'handled';
     };
-    if (Platform.OS === 'web') {
-      // Entrada centinela: sin ella, el primer atrás sale de la página
-      // sin disparar popstate útil. Con ella, el primer atrás cae en
-      // la centinela, lo revertimos con forward() y actuamos; el
-      // segundo atrás confirmado salta la centinela (go(-2)) y sale.
-      try { window.history.pushState({ __dsBackSentinel: true }, '', window.location.href); } catch (e) {}
-      let suppress = false;
-      let lastHandledAt = 0;
-      const onPop = (e) => {
-        if (suppress) { suppress = false; return; }
-        const now = Date.now();
-        if (now - lastHandledAt < 300) return;
-        const act = decide();
-        if (act === 'handled') {
-          lastHandledAt = now;
-          suppress = true;
-          e.stopPropagation();
-          window.history.forward();
-        } else if (act === 'exit') {
-          lastHandledAt = now;
-          e.stopPropagation();
-          try { window.history.go(-2); } catch (err) {}
-        }
-        // 'default': se deja seguir el pop del historial (lo procesa RN).
-      };
-      const onPopAfter = () => {
-        // RN puede registrar su listener después que este (efectos del
-        // padre van tras los del hijo): al momento de correr aquí, la
-        // marca __pendingDrawerAfterPop tal vez aún no se armó. Se
-        // revisa tras un tick, cuando el pop ya aterrizó en Inicio.
-        setTimeout(() => {
-          if (!__pendingDrawerAfterPop || Date.now() - __pendingDrawerAt > 2500) return;
-          __pendingDrawerAfterPop = false;
-          const nav = navigationRef.current;
-          if (!nav) return;
-          const root = nav.getState();
-          const dk = root.routes[root.index ?? 0]?.state?.key;
-          __drawerOpenMark = true;
-          if (drawerNavRef.current?.openDrawer) drawerNavRef.current.openDrawer();
-          else nav.dispatch({ ...DrawerActions.openDrawer(), target: dk });
-        }, 50);
-      };
-      document.addEventListener('popstate', onPop, true);
-      window.addEventListener('popstate', onPop, true);
-      window.addEventListener('popstate', onPopAfter);
-      return () => {
-        document.removeEventListener('popstate', onPop, true);
-        window.removeEventListener('popstate', onPop, true);
-        window.removeEventListener('popstate', onPopAfter);
-      };
-    }
+    if (Platform.OS === 'web') return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       const act = decide();
       if (act === 'exit') {
@@ -523,11 +471,6 @@ const AppNavigator = () => {
   }, []);
   const routeNameRef = React.useRef('');
   const onNavStateChange = (state) => {
-    // Web: reponer la entrada centinela del atrás tras cada cambio de
-    // pantalla (RN la pisa con replaceState al navegar entre pestañas).
-    if (Platform.OS === 'web') {
-      try { window.history.pushState({ __dsBackSentinel: true }, '', window.location.href); } catch (e) {}
-    }
     try {
       const leafNow = leafNameOfState(state);
       if (leafNow === 'InicioTab' && __prevLeafForBack && __prevLeafForBack !== 'InicioTab') {

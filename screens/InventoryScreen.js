@@ -25,6 +25,7 @@ import TopLoadingBar from '../components/ui/TopLoadingBar';
 import CuttingKnifeLoader from '../components/ui/CuttingKnifeLoader';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
 import { showAlert } from '../utils/showAlert';
+import { useBackOpensDrawer } from '../hooks/useBackOpensDrawer';
 import GlassPanel from '../components/GlassPanel';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import {
@@ -47,6 +48,7 @@ const MEDIDA_OPTIONS = ['und', 'kg', 'gr', 'oz', 'lb', 'ml', 'L', 'Otro...'];
 const PORCION_OPTIONS = ['porción', 'unidad', 'gramo', 'ml', 'slice', 'onza', 'Otro...'];
 
 const InventoryScreen = ({ navigation }) => {
+  useBackOpensDrawer();
   const { darkMode } = useThemeMode();
   const colors = getThemeColors(darkMode);
   const { user } = useAuth();
