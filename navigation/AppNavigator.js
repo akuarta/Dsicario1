@@ -306,32 +306,39 @@ const DrawerNavigator = () => {
     drawerNavRef.current = drawerMeNav?.openDrawer ? drawerMeNav : (drawerMeNav.getParent?.() || drawerMeNav);
   }, [drawerMeNav]);
 
-  // Respaldo persistente tras el pop (solo web): si RN ya procesó el
-  // atrás y aterrizó en Inicio desde otra raíz del drawer, abrir el
-  // drawer aquí. Vive en el DrawerNavigator (no se desmonta al
-  // cambiar de pantalla, a diferencia del hook por pantalla).
+  // Respaldo persistente (solo web): cuando la navegación aterriza en
+  // InicioTab viniendo de otra raíz del drawer (popstate procesado por
+  // RN), abrir el drawer. Vive en el DrawerNavigator (no se desmonta
+  // al cambiar de pantalla, a diferencia del hook por pantalla).
   useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return undefined;
-    const onPopAfter = () => {
-      setTimeout(() => {
-        const nav = navigationRef.current;
-        if (!nav) return;
-        const root = nav.getState();
-        let s = root?.routes?.[root.index ?? 0]?.state;
-        let leaf = null;
-        while (s) {
-          const r = s.routes?.[s.index ?? 0];
-          if (!r) break;
-          leaf = r.name;
-          s = r.state;
-        }
-        if (leaf === 'InicioTab') {
-          if (drawerNavRef.current?.openDrawer) drawerNavRef.current.openDrawer();
-        }
-      }, 80);
+    if (Platform.OS !== 'web') return undefined;
+    const nav = navigationRef.current;
+    if (!nav) return undefined;
+    let prevLeaf = null;
+    let opening = false;
+    const leafOfState = (state) => {
+      let s = state;
+      let leaf = null;
+      while (s) {
+        const r = s.routes?.[s.index ?? 0];
+        if (!r) break;
+        leaf = r.name;
+        s = r.state;
+      }
+      return leaf;
     };
-    window.addEventListener('popstate', onPopAfter);
-    return () => window.removeEventListener('popstate', onPopAfter);
+    const unsub = nav.addListener('state', ({ data }) => {
+      const leaf = leafOfState(data?.state);
+      if (leaf === 'InicioTab' && prevLeaf && prevLeaf !== 'InicioTab' && !opening) {
+        opening = true;
+        setTimeout(() => {
+          opening = false;
+          if (drawerNavRef.current?.openDrawer) drawerNavRef.current.openDrawer();
+        }, 60);
+      }
+      if (leaf) prevLeaf = leaf;
+    });
+    return () => unsub?.();
   }, []);
 
   // El atrás web lo maneja hooks/useBackOpensDrawer en cada pantalla
