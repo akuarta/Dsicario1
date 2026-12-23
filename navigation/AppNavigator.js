@@ -301,6 +301,10 @@ const DrawerNavigator = () => {
   const { isClientMode, role } = useUser();
   const roleLow = role ? role.toLowerCase() : '';
   const isAdmin = roleLow.includes('admin') || roleLow === 'owner';
+  const drawerMeNav = useNavigation();
+  useEffect(() => {
+    drawerNavRef.current = drawerMeNav?.openDrawer ? drawerMeNav : (drawerMeNav.getParent?.() || drawerMeNav);
+  }, [drawerMeNav]);
 
   // El atrás web lo maneja hooks/useBackOpensDrawer en cada pantalla
   // raíz del Drawer (MainTabs, Inventory) con useFocusEffect.
