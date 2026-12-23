@@ -26,8 +26,10 @@ import NotificationService from '../utils/notificationService';
 import LoggerModal from '../components/LoggerModal';
 import { getFCMToken } from '../utils/fcm';
 import { CONFIG } from '../constants/Config';
+import { useBackOpensDrawer } from '../hooks/useBackOpensDrawer';
 
 const ConfigScreen = () => {
+  useBackOpensDrawer();
   const [loggerModalVisible, setLoggerModalVisible] = useState(false);
   const [fcmToken, setFcmToken] = useState(null);
   const { darkMode, setThemeMode, themeMode } = useThemeMode();
