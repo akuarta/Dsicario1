@@ -312,8 +312,6 @@ const DrawerNavigator = () => {
   // al cambiar de pantalla, a diferencia del hook por pantalla).
   useEffect(() => {
     if (Platform.OS !== 'web') return undefined;
-    const nav = navigationRef.current;
-    if (!nav) return undefined;
     let prevLeaf = null;
     let opening = false;
     const leafOfState = (state) => {
@@ -327,7 +325,7 @@ const DrawerNavigator = () => {
       }
       return leaf;
     };
-    const unsub = nav.addListener('state', ({ data }) => {
+    const unsub = navigationRef.current?.addListener?.('state', ({ data }) => {
       const leaf = leafOfState(data?.state);
       if (leaf === 'InicioTab' && prevLeaf && prevLeaf !== 'InicioTab' && !opening) {
         opening = true;
@@ -511,8 +509,7 @@ const AppNavigator = () => {
     try {
       const leafNow = leafNameOfState(state);
       if (leafNow === 'InicioTab' && __prevLeafForBack && __prevLeafForBack !== 'InicioTab') {
-        __pendingDrawerAfterPop = true;
-        __pendingDrawerAt = Date.now();
+        if (drawerNavRef.current?.openDrawer) drawerNavRef.current.openDrawer();
       }
       if (leafNow) __prevLeafForBack = leafNow;
       const route = state?.routes?.[state.index ?? 0];
