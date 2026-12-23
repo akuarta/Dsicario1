@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { drawerNavRef } from '../utils/drawerNav';
+import { navigationRef } from '../utils/navigationRef';
 
 export function useBackOpensDrawer() {
   const navigation = useNavigation();
@@ -62,11 +63,32 @@ export function useBackOpensDrawer() {
         openDrawer();
       };
 
+      // Respaldo tras el pop: si RN ya procesó el atrás y aterrizó en
+      // Inicio desde otra raíz, abrir el drawer aquí (sobre Inicio).
+      const onPopAfter = () => {
+        setTimeout(() => {
+          const nav = navigationRef.current;
+          if (!nav) return;
+          const root = nav.getState();
+          let s = root?.routes?.[root.index ?? 0]?.state;
+          let leaf = null;
+          while (s) {
+            const r = s.routes?.[s.index ?? 0];
+            if (!r) break;
+            leaf = r.name;
+            s = r.state;
+          }
+          if (leaf === 'InicioTab') openDrawer();
+        }, 80);
+      };
+
       document.addEventListener('popstate', onPop, true);
       window.addEventListener('popstate', onPop, true);
+      window.addEventListener('popstate', onPopAfter);
       return () => {
         document.removeEventListener('popstate', onPop, true);
         window.removeEventListener('popstate', onPop, true);
+        window.removeEventListener('popstate', onPopAfter);
       };
     }, [openDrawer])
   );
