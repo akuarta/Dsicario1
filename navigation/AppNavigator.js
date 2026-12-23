@@ -55,6 +55,7 @@ const Stack = createStackNavigator();
 // Atrás web: si React Navigation ya procesó el popstate y aterrizó en
 // Inicio desde otra pantalla, abrimos el drawer justo después (el
 // handler en captura no siempre llega antes que el de RN).
+let __drawerOpenMark = false;
 let __prevLeafForBack = null;
 let __pendingDrawerAfterPop = false;
 let __pendingDrawerAt = 0;
@@ -334,11 +335,13 @@ const DrawerNavigator = () => {
       // pestaña visible es la raiz (Config), manda la condicion del
       // propietario (abrir drawer), no el pop del stack interno.
       if (leaf && leaf !== 'InicioTab') stackCanPop = false;
+      const isDrawerOpen = drawerState.status === 'open' || drawerState.open === true || !!__drawerOpenMark;
       // El Drawer esta anidado bajo la ruta raiz: despachar con target
       // explicito o la accion no lo alcanza y no abre/cierra nada.
       // OJO: el target es la KEY DEL NAVEGADOR drawer, no de la ruta.
       const drawerKey = drawerState.key;
-      if (drawerState.status === 'open' || drawerState.open === true) {
+      if (isDrawerOpen) {
+        __drawerOpenMark = false;
         if (drawerNavRef.current?.closeDrawer) drawerNavRef.current.closeDrawer();
         else nav.dispatch({ ...DrawerActions.closeDrawer(), target: drawerKey });
         if (leaf !== 'InicioTab') nav.navigate('MainTabs', { screen: 'InicioTab' });
@@ -346,6 +349,7 @@ const DrawerNavigator = () => {
       }
       if (stackCanPop) return 'default';
       if (leaf !== 'InicioTab') {
+        __drawerOpenMark = true;
         if (drawerNavRef.current?.openDrawer) drawerNavRef.current.openDrawer();
         else nav.dispatch({ ...DrawerActions.openDrawer(), target: drawerKey });
         return 'handled';
@@ -388,12 +392,13 @@ const DrawerNavigator = () => {
         // marca __pendingDrawerAfterPop tal vez aún no se armó. Se
         // revisa tras un tick, cuando el pop ya aterrizó en Inicio.
         setTimeout(() => {
-          if (!__pendingDrawerAfterPop || Date.now() - __pendingDrawerAt > 600) return;
+          if (!__pendingDrawerAfterPop || Date.now() - __pendingDrawerAt > 2500) return;
           __pendingDrawerAfterPop = false;
           const nav = navigationRef.current;
           if (!nav) return;
           const root = nav.getState();
           const dk = root.routes[root.index ?? 0]?.state?.key;
+          __drawerOpenMark = true;
           if (drawerNavRef.current?.openDrawer) drawerNavRef.current.openDrawer();
           else nav.dispatch({ ...DrawerActions.openDrawer(), target: dk });
         }, 50);
