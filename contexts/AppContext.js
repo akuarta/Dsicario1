@@ -686,6 +686,14 @@ export const DataSyncProvider = ({ children }) => {
 
       channel = supabase
         .channel('orders-realtime')
+        // Catálogo global (AppSheet/R13): cualquier cambio de producto
+        // en el servidor se refleja al instante en todos los aparatos.
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'productos' }, () => {
+          try {
+            invalidateWholeDataCache();
+            checkForUpdates(true).catch(() => {});
+          } catch (e) {}
+        })
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'pedidos' }, (payload) => {
           try {
             const row = payload.new || {};

@@ -19,7 +19,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5, Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { CustomHeader } from '../components/CustomHeader';
-import { updateProduct, formatPrice, uploadProductImage, fetchAlmacen, fetchRecetas, saveRecipeIngredient, deleteRecipeIngredient, deleteProduct } from '../utils/api';
+import { updateProduct, formatPrice, uploadProductImage, fetchAlmacen, fetchRecetas, saveRecipeIngredient, deleteRecipeIngredient, deleteProduct, clearAllCache } from '../utils/api';
 import { useThemeMode } from '../contexts/ThemeContext';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
 import GlassPanel from '../components/GlassPanel';
@@ -176,11 +176,14 @@ const ProductEditorScreen = ({ navigation, route }) => {
 
       const result = await updateProduct(dataToSave);
       console.log('📦 [API RESPONSE] Result:', result);
-      
+
       if (result.success || result.status === 'success') {
         const msg = `Producto ${isEditing ? 'actualizado' : 'creado'} correctamente.`;
-        
-        // 🚀 ACTUALIZACIÓN INMEDIATA EN LOCAL
+
+        // Global (AppSheet/R13): invalidar cache y leer fresco del
+        // servidor antes de salir, para que el cambio se vea en todos
+        // los aparatos y no lo tape una copia vencida al recargar.
+        await clearAllCache().catch(() => {});
         updateProductLocally(dataToSave);
 
         if (Platform.OS === 'web') {
