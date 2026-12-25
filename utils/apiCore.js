@@ -489,7 +489,16 @@ let backgroundFetchInProgress = false;
 
 export const fetchWholeData = async (forceRefresh = false, returnCacheImmediately = false) => {
   const now = Date.now();
-  
+
+  // En modo Supabase la copia persistente NUNCA manda sobre el servidor
+  // (R13): se limpia al entrar para que ningun arranque pinte datos
+  // viejos por encima de los frescos (precio 150 tapaba el 250).
+  if (CONFIG.DATA_SOURCE === 'supabase' && wholeDataInvalidated) {
+    wholeDataInvalidated = false;
+    if (apiCache.allData) apiCache.allData = { data: null, timestamp: 0 };
+    try { await AsyncStorage.removeItem(PERSIST_CACHE_KEY); } catch (e) {}
+  }
+
   // 1. Intentar desde caché en memoria (rápido)
   if (!forceRefresh && !wholeDataInvalidated && CONFIG.DATA_SOURCE !== 'supabase' && apiCache.allData.data && (now - apiCache.allData.timestamp < API_TTL_MS)) {
     return apiCache.allData.data;
