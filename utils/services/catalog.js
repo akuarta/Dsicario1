@@ -72,8 +72,9 @@ export const fetchProducts = async (returnCacheImmediately = false, forceRefresh
 
     apiCache.products = { data: combined, timestamp: Date.now() };
 
-    // Sheets es la fuente principal; si el catálogo viene vacío, recuperar
-    // el respaldo de Firebase antes de devolver una lista vacía.
+    // El servidor manda (R13): el respaldo de Firestore solo entra si
+    // el catalogo vino VACIO de verdad. Antes tapaba precios frescos
+    // (150 viejo tapaba el 250 del servidor al fallar un fetch).
     if (combined.length === 0) {
       const restored = await restoreProductsFromFirestore();
       if (restored && restored.length > 0) {
@@ -89,20 +90,18 @@ export const fetchProducts = async (returnCacheImmediately = false, forceRefresh
 
     return combined;
   } catch (error) {
-    console.log('[API] Sheets sin respuesta, usando caché/Firestore:', error.message);
-    
-    // 🔥 Fallback: Si falla Google Sheets, intentamos recuperar del caché local,
-    // y si no hay caché, restauramos desde el respaldo de Firestore.
+    console.log('[API] Sheets sin respuesta, usando caché/Firestore:', error?.message || error);
+    // Sin red: primero la ultima copia buena EN MEMORIA de esta sesion
+    // (ya validada contra el servidor al llegar); Firestore solo si
+    // no hay nada en memoria. Nunca al reves.
     if (apiCache.products && apiCache.products.data && apiCache.products.data.length > 0) {
       console.log('🔄 Recuperando productos desde caché local debido a error.');
       return apiCache.products.data;
-    } else {
-      console.log('🔥 Intentando restaurar desde Firestore debido a error en Sheets...');
-      const restored = await restoreProductsFromFirestore();
-      if (restored && restored.length > 0) {
-        apiCache.products = { data: restored, timestamp: Date.now() };
-        return restored;
-      }
+    }
+    const restored = await restoreProductsFromFirestore().catch(() => []);
+    if (restored && restored.length > 0) {
+      apiCache.products = { data: restored, timestamp: Date.now() };
+      return restored;
     }
     
     return [];
