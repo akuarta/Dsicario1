@@ -438,7 +438,11 @@ const mergeCoreRows = (prevRows, newRows, tableKey) => {
     const prev = prevById.get(idOf(row));
     if (!prev) return row;
     const present = new Set(Object.keys(row).map(normRowKey));
-    const merged = { ...row };
+    const merged = { ...prev };
+    // Supabase (newRows) manda en TODOS los campos comunes: un campo
+    // viejo de Google con la misma clave normalizada NO tapa el fresco
+    // (precio 150 de GAS tapaba el 250 de Supabase tras el refresco).
+    for (const k of Object.keys(row)) merged[k] = row[k];
     for (const k of Object.keys(prev)) {
       if (!present.has(normRowKey(k))) merged[k] = prev[k];
     }
