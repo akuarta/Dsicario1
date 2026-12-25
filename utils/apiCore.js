@@ -494,8 +494,11 @@ export const fetchWholeData = async (forceRefresh = false, returnCacheImmediatel
   // (R13): al arrancar se ignora SIEMPRE (solo se lee como respaldo si
   // la red falla, mas abajo). Sin esto, el arranque restauraba la
   // copia vieja y el precio 150 tapaba el 250 fresco del servidor.
+  // Tambien se descarta la copia EN MEMORIA restaurada (restauracion
+  // de sesion/pestana): el primer pintado ya sale del servidor.
   if (CONFIG.DATA_SOURCE === 'supabase') {
     if (apiCache.allData?.data) apiCache.allData = { data: null, timestamp: 0 };
+    if (apiCache.products?.data) apiCache.products = { data: [], timestamp: 0 };
   }
 
   // 1. Intentar desde caché en memoria (rápido)
