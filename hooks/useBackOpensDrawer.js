@@ -51,6 +51,8 @@ export function useBackOpensDrawer() {
         // Solo interceptar el pop de NUESTRA centinela. Si el destino
         // es una entrada de React Navigation, dejarlo pasar intacto:
         // revertirlo con forward() deja la web en blanco.
+        // (La interceptacion en captura corre ANTES que el listener de
+        // RN porque document/window en fase capture van primero.)
         if (!e?.state || !e.state.__dsBackRoot) return;
         const now = Date.now();
         if (now - lastHandledRef.current < 300) return;
