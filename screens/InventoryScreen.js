@@ -37,7 +37,8 @@ import {
   resolveUsoGroup,
   itemStockPool,
   normUsoKey,
-  usoTokens
+  usoTokens,
+  clearAllCache
 } from '../utils/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useUser } from '../contexts/UserContext';
@@ -583,15 +584,18 @@ const InventoryScreen = ({ navigation }) => {
       }
       const result = await updateAlmacenItem(selectedItem.id, updPayload);
       if (result?.success) {
-        // Reflejar al instante en pantalla; la recarga inmediata puede
-        // leer cache vencida y tapar el cambio recien guardado.
+        // Reflejar al instante en pantalla Y recargar fresco del
+        // servidor: sin esto, la cache vieja tapa el cambio al recargar
+        // y parece que la edicion no se guardo.
         const minVal = parseFloat(editData.minimo) || 0;
         const maxVal = parseFloat(editData.maximo) || 0;
         const undValOpt = parseFloat(editData.unidades);
-        const undUpdate = (!Number.isNaN(undValOpt) && String(editData.unidades).trim() !== '') ? { cantidadUnidades: undValOpt } : {};
+        const undUpdate = (!Number.isNaN(undValOpt) && String(editData.unidades).trim() !== '') ? { cantidadUnidades: undValOpt, cantidadPorciones: undVal * (parseFloat(selectedItem.porcionesPorUnidad) || 1) } : {};
         setInventory(prev => prev.map(a => a.id === selectedItem.id ? { ...a, stockActual: stockVal, stockMinimo: minVal, stockMaximo: maxVal, codigoBarras: String(editData.codigoBarras || '').trim(), categoria: editData.categoria || 'Directo', uso: String(editData.uso || '').trim(), ...undUpdate } : a));
         setSelectedItem(prev => (prev ? { ...prev, stockActual: stockVal, stockMinimo: minVal, stockMaximo: maxVal, codigoBarras: String(editData.codigoBarras || '').trim(), categoria: editData.categoria || 'Directo', uso: String(editData.uso || '').trim(), ...undUpdate } : prev));
         setIsEditModalVisible(false);
+        await clearAllCache().catch(() => {});
+        loadInventory(false);
       } else {
         showAlert('Error', 'No se pudo guardar el stock.');
       }
