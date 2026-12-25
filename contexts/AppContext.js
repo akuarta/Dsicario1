@@ -23,7 +23,7 @@ import {
   syncOfflineActions,
   clearAllCache
 } from '../utils/api';
-import { getSupabaseClient, STATUS_MAP, apiCache } from '../utils/apiCore';
+import { getSupabaseClient, STATUS_MAP, apiCache, invalidateWholeDataCache } from '../utils/apiCore';
 import { useUser, UserContext } from './UserContext';
 import { useAuth } from './AuthContext';
 import { CONFIG } from '../constants/Config';
@@ -686,13 +686,24 @@ export const DataSyncProvider = ({ children }) => {
 
       channel = supabase
         .channel('orders-realtime')
-        // Catálogo global (AppSheet/R13): cualquier cambio de producto
-        // en el servidor se refleja al instante en todos los aparatos.
+        // Todo lo que vive en el servidor se comporta como AppSheet
+        // (R13): cambio en un aparato = reflejo al instante en todos.
+        // El refresco es global (invalida cache + sync), sin importar
+        // que tabla haya cambiado, para que ningun dato quede atrapado.
         .on('postgres_changes', { event: '*', schema: 'public', table: 'productos' }, () => {
-          try {
-            invalidateWholeDataCache();
-            checkForUpdates(true).catch(() => {});
-          } catch (e) {}
+          try { invalidateWholeDataCache(); checkForUpdates(true).catch(() => {}); } catch (e) {}
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'almacen' }, () => {
+          try { invalidateWholeDataCache(); checkForUpdates(true).catch(() => {}); } catch (e) {}
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'recetas' }, () => {
+          try { invalidateWholeDataCache(); checkForUpdates(true).catch(() => {}); } catch (e) {}
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'usuarios' }, () => {
+          try { invalidateWholeDataCache(); checkForUpdates(true).catch(() => {}); } catch (e) {}
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'tratos' }, () => {
+          try { invalidateWholeDataCache(); checkForUpdates(true).catch(() => {}); } catch (e) {}
         })
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'pedidos' }, (payload) => {
           try {
