@@ -85,6 +85,159 @@ export const sortUsoFifo = (group) => {
     .map(x => x.a);
 };
 
+// ===== Conteo físico al recibir la compra (sistema vs. físico) =====
+// Motor puro: nada de red aquí. El conteo se hace por insumo/lote en
+// porciones; la diferencia se valora al costo del lote y entra al
+// costo real con merma. Sin diferencia no hay ajuste ni auditoría.
+const round2 = (n) => {
+  const v = (Number(n) || 0) * 100;
+  // Half-up decimal (88.885 -> 88.89), sin binario flotante hacia abajo.
+  return (Math.sign(v) * Math.floor(Math.abs(v) + 0.5 + 1e-9)) / 100;
+};
+
+export const normalizeCount = (v) => {
+  if (v === null || v === undefined || String(v).trim() === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+};
+
+export const buildPhysicalAdjustment = ({ item, physicalPorciones, systemPorciones }) => {
+  const fisico = normalizeCount(physicalPorciones);
+  const sistema = normalizeCount(systemPorciones);
+  if (fisico === null || sistema === null) return null;
+  const diferencia = round2(fisico - sistema);
+  if (diferencia === 0) return null;
+  const costo = Number(item?.costoUnitario) || 0;
+  return {
+    idItem: String(item?.id || ''),
+    nombre: String(item?.nombre || ''),
+    uso: String(item?.uso || ''),
+    sistema,
+    fisico,
+    diferencia,
+    costoUnitario: costo,
+    valor: round2(diferencia * costo),
+  };
+};
+
+// La merma atribuible a productos vendidos nunca supera el ajuste:
+// si no hay consumo teórico en el periodo, queda como desviación
+// del insumo (registrada, pero sin inventar asignación por producto).
+export const buildCostAttribution = ({ valorAjuste = 0, costeTeoricoDelPeriodo = 0 } = {}) => {
+  const valor = round2(valorAjuste);
+  const teorico = round2(costeTeoricoDelPeriodo);
+  if (!(teorico > 0)) return { atribuible: 0, noAtribuible: valor, costeTeoricoDelPeriodo: teorico };
+  return { atribuible: valor, noAtribuible: 0, costeTeoricoDelPeriodo: teorico };
+};
+
+// Margen mínimo del servidor (Principal.TextosNegocio.minMarginPct).
+// El 10% es solo el valor inicial del dato cuando el servidor aún no
+// lo trae; jamás un porcentaje anclado en código como regla de negocio.
+export const resolveMinMarginPct = (businessInfo) => {
+  const raw = Number(businessInfo?.texts?.minMarginPct ?? businessInfo?.minMarginPct);
+  return Number.isFinite(raw) && raw >= 0 && raw < 100 ? raw : 10;
+};
+
+export const minPriceForMargin = (costoTotal, margenPct = 10) => {
+  const costo = Number(costoTotal) || 0;
+  const pct = Number(margenPct);
+  if (!(costo > 0) || !Number.isFinite(pct) || pct < 0 || pct >= 100) return costo > 0 ? round2(costo) : 0;
+  return round2(costo / (1 - pct / 100));
+};
+
+export const calcProductMargin = ({
+  precio = 0,
+  costeDirecto = 0,
+  costeDesechables = 0,
+  costeMermaAtribuida = 0,
+  margenMinimoPct = 10,
+} = {}) => {
+  const p = Number(precio) || 0;
+  const costoTotal = round2((Number(costeDirecto) || 0) + (Number(costeDesechables) || 0) + (Number(costeMermaAtribuida) || 0));
+  const margenPct = p > 0 ? round2(((p - costoTotal) / p) * 100) : 0;
+  const minimo = Number(margenMinimoPct) || 0;
+  return {
+    precio: p,
+    costoTotal,
+    margenPct,
+    margenMinimoPct: minimo,
+    porDebajoMinimo: p > 0 && margenPct < minimo,
+    precioMinimo: minPriceForMargin(costoTotal, minimo),
+  };
+};
+
+// Costo FIFO de UNA porción de un uso: recorre el grupo del más
+// viejo al más nuevo tomando el costo unitario del primer lote con
+// stock (el que la venta consumirá). Sin stock, costo del más viejo.
+export const fifoUnitCostForUso = (almacen, ingredientName) => {
+  const ordenado = sortUsoFifo(resolveUsoGroup(almacen || [], ingredientName));
+  if (!ordenado.length) return 0;
+  const conStock = ordenado.find((a) => itemStockPool(a) > 0);
+  return Number((conStock || ordenado[0])?.costoUnitario) || 0;
+};
+
+// Costo directo teórico de UN producto según receta: por cada
+// ingrediente (uso o nombre) suma cantidad × costo FIFO del grupo.
+// Los insumos sin grupo/receta no inventan costo: quedan en 0 y el
+// llamador decide si avisa por receta incompleta.
+export const calcTheoreticalProductCost = (recetas, almacen, productName, quantity = 1) => {
+  const qtyProd = normalizeCount(quantity) ?? 1;
+  const nombre = String(productName || '').trim().toLowerCase();
+  if (!nombre || !(qtyProd > 0)) return { costoDirecto: 0, ingredientes: [] };
+  const filas = (recetas || []).filter((r) =>
+    String(getRobustProp(r, 'productos terminados') || getRobustProp(r, 'Producto') || '').trim().toLowerCase() === nombre
+  );
+  const ingredientes = [];
+  let costoDirecto = 0;
+  for (const ing of filas) {
+    const usoOIngrediente = String(getRobustProp(ing, 'ingrediente') || getRobustProp(ing, 'Ingrediente') || '').trim();
+    const cantidad = parseFloat(getRobustProp(ing, 'cant. pocion') || getRobustProp(ing, 'Cantidad') || getRobustProp(ing, 'cantidad')) || 0;
+    if (!usoOIngrediente || !(cantidad > 0)) continue;
+    const costoUnitario = fifoUnitCostForUso(almacen, usoOIngrediente);
+    const subtotal = round2(cantidad * qtyProd * costoUnitario);
+    costoDirecto = round2(costoDirecto + subtotal);
+    ingredientes.push({ ingrediente: usoOIngrediente, cantidad: cantidad * qtyProd, costoUnitario, subtotal });
+  }
+  return { costoDirecto, ingredientes };
+};
+
+// Auditoría de ajustes de conteo: una fila por insumo ajustado,
+// guardada en servidor (Supabase primario + espejo GAS por gasPost).
+// Hoja/tabla: 'AjustesInventario', clave 'IDAjuste'.
+export const fetchInventoryAdjustments = async () => {
+  try {
+    const rows = await fetchSheetRows('AjustesInventario');
+    return Array.isArray(rows) ? rows : [];
+  } catch (e) {
+    console.warn('[API] AjustesInventario sin respuesta:', e?.message || e);
+    return [];
+  }
+};
+
+export const saveInventoryAdjustment = async (adjustment) => {
+  const id = `AJ${Date.now().toString().slice(-8)}${Math.floor(Math.random() * 90 + 10)}`;
+  const payload = {
+    action: 'UPSERT',
+    sheet: 'AjustesInventario',
+    idField: 'IDAjuste',
+    data: {
+      IDAjuste: id,
+      IDmp: String(adjustment.idItem || ''),
+      MateriaPrima: String(adjustment.nombre || ''),
+      Uso: String(adjustment.uso || ''),
+      SistemaPorciones: Number(adjustment.sistema) || 0,
+      FisicoPorciones: Number(adjustment.fisico) || 0,
+      Diferencia: Number(adjustment.diferencia) || 0,
+      CostoUnitario: Number(adjustment.costoUnitario) || 0,
+      ValorAjuste: Number(adjustment.valor) || 0,
+      Fecha: new Date().toISOString(),
+      Motivo: String(adjustment.motivo || 'Conteo al recibir compra'),
+    },
+  };
+  const result = await gasPost(payload);
+  return { ...(result || {}), idAjuste: id, sheetRowData: payload.data };
+};
+
 /**
  * Update Almacen item stock
  */
