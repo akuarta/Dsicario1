@@ -172,6 +172,7 @@ const SUPABASE_CORE_TABLES = {
   'recetas': 'recetas',
   'usuarios': 'usuarios',
   'productos': 'productos',
+  'ajustesinventario': 'ajustes_inventario',
   // Archivo de tratos: primario en Supabase (el rider lo lee de ahi);
   // sin esta entrada todo UPSERT caia a GAS sin aplicar y el trato
   // jamas cambiaba de estado en la tabla real.

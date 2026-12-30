@@ -19,11 +19,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5, Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { CustomHeader } from '../components/CustomHeader';
-import { updateProduct, formatPrice, uploadProductImage, fetchAlmacen, fetchRecetas, saveRecipeIngredient, deleteRecipeIngredient, deleteProduct, clearAllCache } from '../utils/api';
+import { updateProduct, formatPrice, uploadProductImage, fetchAlmacen, fetchRecetas, saveRecipeIngredient, deleteRecipeIngredient, deleteProduct, clearAllCache, calcTheoreticalProductCost, calcProductMargin, resolveMinMarginPct } from '../utils/api';
 import { useThemeMode } from '../contexts/ThemeContext';
 import { getThemeColors, spacing, typography, borders, shadows } from '../theme/theme';
 import GlassPanel from '../components/GlassPanel';
-import { useProducts } from '../contexts/AppContext';
+import { useProducts, useDataSync } from '../contexts/AppContext';
 import { useUser } from '../contexts/UserContext';
 import AccessDeniedScreen from '../components/AccessDeniedScreen';
 
@@ -31,6 +31,7 @@ const ProductEditorScreen = ({ navigation, route }) => {
   const { darkMode } = useThemeMode();
   const colors = getThemeColors(darkMode);
   const { refetchProducts, updateProductLocally } = useProducts();
+  const { businessInfo } = useDataSync();
   const { user, role } = useUser();
   const isAdmin = role?.toLowerCase() === 'admin' || role?.toLowerCase() === 'owner';
 
@@ -93,6 +94,34 @@ const ProductEditorScreen = ({ navigation, route }) => {
   const [isLoadingRecipe, setIsLoadingRecipe] = useState(false);
   const [isSavingRecipe, setIsSavingRecipe] = useState(false);
   const [hasUnsavedRecipeChanges, setHasUnsavedRecipeChanges] = useState(false);
+  const [marginInfo, setMarginInfo] = useState(null);
+
+  // Margen (solo lectura, no bloquea): costo FIFO de la receta ya
+  // guardada en servidor contra el precio actual. La merma atribuida
+  // del periodo se suma cuando existan ajustes registrados.
+  useEffect(() => {
+    if (!formData.nombre || isSuggestionFlow) { setMarginInfo(null); return; }
+    let vivo = true;
+    (async () => {
+      try {
+        const [recetas, almacen] = await Promise.all([fetchRecetas(), fetchAlmacen()]);
+        if (!vivo) return;
+        const directo = calcTheoreticalProductCost(recetas, almacen, formData.nombre, 1);
+        if (!directo.ingredientes.length || !(directo.costoDirecto > 0)) { setMarginInfo(null); return; }
+        const precioNum = parseFloat(formData.precio) || 0;
+        if (!(precioNum > 0)) { setMarginInfo(null); return; }
+        setMarginInfo(calcProductMargin({
+          precio: precioNum,
+          costeDirecto: directo.costoDirecto,
+          margenMinimoPct: resolveMinMarginPct(businessInfo),
+        }));
+      } catch (e) {
+        if (vivo) console.warn('[MARGEN] sin cálculo:', e?.message || e);
+      }
+    })();
+    return () => { vivo = false; };
+    // Depende también del precio tecleado: el aviso reacciona al momento.
+  }, [formData.nombre, formData.precio, businessInfo]);
 
   const handleInputChange = (field, value) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -718,6 +747,13 @@ const ProductEditorScreen = ({ navigation, route }) => {
               onChangeText={(val) => handleInputChange('precio', val)}
               keyboardType="numeric"
             />
+            {marginInfo && (
+              <Text style={{ fontSize: 12, marginTop: 4, color: marginInfo.porDebajoMinimo ? colors.error : colors.text.secondary }}>
+                {marginInfo.porDebajoMinimo
+                  ? `Margen ${marginInfo.margenPct}% — bajo el mínimo ${marginInfo.margenMinimoPct}%. Precio mínimo sugerido: ${formatPrice(marginInfo.precioMinimo)}`
+                  : `Margen ${marginInfo.margenPct}% (mínimo ${marginInfo.margenMinimoPct}%) · Costo ${formatPrice(marginInfo.costoTotal)}`}
+              </Text>
+            )}
           </View>
           {!isSuggestionFlow && (
             <View style={[styles.fieldGroup, styles.flex1]}>

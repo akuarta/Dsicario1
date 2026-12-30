@@ -38,6 +38,9 @@ import {
   itemStockPool,
   normUsoKey,
   usoTokens,
+  normalizeCount,
+  buildPhysicalAdjustment,
+  saveInventoryAdjustment,
   clearAllCache
 } from '../utils/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -93,6 +96,9 @@ const InventoryScreen = ({ navigation }) => {
     cantidad: '1',
     precio: '0'
   });
+  // Conteo físico al recibir compra: porciones que realmente hay
+  // ANTES de sumar la compra nueva. Vacío = no se contó (flujo actual).
+  const [conteoFisico, setConteoFisico] = useState('');
   
   // State para nueva materia prima
   const [newItem, setNewItem] = useState({
@@ -525,30 +531,69 @@ const InventoryScreen = ({ navigation }) => {
 
   const handleRestock = async () => {
     if (!selectedItem || !restockData.cantidad) return;
+    const conteo = conteoFisico.trim() === '' ? null : normalizeCount(conteoFisico);
+    if (conteoFisico.trim() !== '' && conteo === null) {
+      showAlert('Conteo inválido', 'Escribe cuántas porciones hay físicamente (número mayor o igual a 0).');
+      return;
+    }
     setSavingAction(true);
     try {
+      // 1) Ajuste de conteo PRIMERO (servidor manda): si hay diferencia
+      // contra el sistema, se registra la auditoría y se corrige el
+      // stock a lo físico antes de sumar la compra. La UI solo refleja
+      // el cambio tras respuesta exitosa del servidor.
+      let systemPorcionesBase = selectedItem.cantidadPorciones || 0;
+      if (conteo !== null) {
+        const ajuste = buildPhysicalAdjustment({
+          item: selectedItem,
+          physicalPorciones: conteo,
+          systemPorciones: systemPorcionesBase,
+        });
+        if (ajuste) {
+          const medBase = parseFloat(selectedItem.porcionesPorUnidad) || 1;
+          const ajusteRes = await saveInventoryAdjustment(ajuste);
+          if (!ajusteRes?.success) {
+            showAlert('Error', 'No se pudo registrar el ajuste de conteo en el servidor. La compra no se aplicó.');
+            return;
+          }
+          const stockRes = await updateAlmacenItem(selectedItem.id, {
+            'cant. porcion': ajuste.fisico,
+            'cant. de und.': Math.floor(ajuste.fisico / medBase),
+            'cant. en almacen': Math.floor(ajuste.fisico / medBase / (parseFloat(selectedItem.unidadesPorEmpaque) || 1)),
+          });
+          if (!stockRes?.success) {
+            showAlert('Error', 'El ajuste quedó registrado, pero no se pudo corregir el stock. Revisa Inventario antes de seguir.');
+            return;
+          }
+          systemPorcionesBase = ajuste.fisico;
+          setInventory((prev) => prev.map((a) => (a.id === selectedItem.id ? { ...a, cantidadPorciones: ajuste.fisico } : a)));
+        }
+      }
+
+      // 2) Compra recibida: suma sobre la base ya contada/ajustada.
       const addedQty = parseFloat(restockData.cantidad);
       const newPrice = parseFloat(restockData.precio);
-      const newStock = selectedItem.stockActual + addedQty;
-      
-      console.log(`📦 [RESTOCK] Actualizando ${selectedItem.nombre}: +${addedQty} @ ${newPrice}`);
-
+      const medBase = parseFloat(selectedItem.unidadesPorEmpaque) || 1;
+      const porcBase = parseFloat(selectedItem.porcionesPorUnidad) || 1;
+      const basePorciones = conteo !== null ? systemPorcionesBase : (selectedItem.cantidadPorciones || 0);
       const payload = {
-        'cant. en almacen': newStock,
+        'cant. en almacen': Math.floor(basePorciones / porcBase / medBase) + addedQty,
         'cant. entrada': (selectedItem.entradas || 0) + addedQty,
         'Coste unitario': newPrice,
-        'cant. de und.': (selectedItem.cantidadUnidades || 0) + addedQty * (parseFloat(selectedItem.unidadesPorEmpaque) || 1),
-        'cant. porcion': (selectedItem.cantidadPorciones || 0) + addedQty * (parseFloat(selectedItem.unidadesPorEmpaque) || 1) * (parseFloat(selectedItem.porcionesPorUnidad) || 1)
+        'cant. de und.': Math.floor(basePorciones / porcBase || 0) + addedQty * medBase,
+        'cant. porcion': basePorciones + addedQty * medBase * porcBase,
       };
-
       const result = await updateAlmacenItem(selectedItem.id, payload);
-      
       if (result.success) {
+        setConteoFisico('');
         setIsRestockModalVisible(false);
         loadInventory();
+      } else {
+        showAlert('Error', 'No se pudo guardar la compra en el servidor.');
       }
     } catch (error) {
       console.error('Error restocking:', error);
+      showAlert('Error', 'No se pudo completar la recepción.');
     } finally {
       setSavingAction(false);
     }
@@ -1739,6 +1784,21 @@ const InventoryScreen = ({ navigation }) => {
               <Text style={{ color: colors.textSecondary, marginBottom: 20, textAlign: 'center' }}>
                 Añadiendo stock para: <Text style={{ color: colors.text.primary, fontWeight: 'bold' }}>{selectedItem?.nombre}</Text>
               </Text>
+
+              <View style={styles.formGroup}>
+                <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>CONTEO FÍSICO ANTES DE LA COMPRA (PORCIONES)</Text>
+                <TextInput
+                  style={[styles.modalInput, { color: colors.text.primary, borderColor: colors.border }]}
+                  keyboardType="numeric"
+                  placeholder={`Sistema: ${selectedItem?.cantidadPorciones || 0} porciones`}
+                  placeholderTextColor={colors.textSecondary}
+                  value={conteoFisico}
+                  onChangeText={setConteoFisico}
+                />
+                <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 4 }}>
+                  Déjalo vacío si no cuentas. Si escribes el físico, la diferencia se registra y ajusta el stock antes de sumar la compra.
+                </Text>
+              </View>
 
               <View style={styles.formGroup}>
                 <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>CANTIDAD A AÑADIR ({selectedItem?.tipoEmpaque})</Text>
