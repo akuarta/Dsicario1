@@ -24,6 +24,7 @@ import {
   clearAllCache
 } from '../utils/api';
 import { getSupabaseClient, STATUS_MAP, apiCache, invalidateWholeDataCache } from '../utils/apiCore';
+import { registerProductsRefreshHandler, triggerProductsRefresh } from '../utils/productsRefresh';
 import { useUser, UserContext } from './UserContext';
 import { useAuth } from './AuthContext';
 import { CONFIG } from '../constants/Config';
@@ -166,8 +167,10 @@ export const ProductsProvider = ({ children }) => {
 
       console.log(`📡 Red respondió: ${newProducts?.length} productos. Cambio detectado: ${currentHash !== newHash}`);
 
-      if (isEditorMode || currentHash === '[]' || currentHash === newHash || currentProducts.length === 0) {
-        // Primera carga real o sin cambios: aplicar directo y persistir
+      if (CONFIG.DATA_SOURCE === 'supabase' || isEditorMode || currentHash === '[]' || currentHash === newHash || currentProducts.length === 0) {
+        // Primera carga real, sin cambios, editor — o Supabase (R13:
+        // el servidor manda SIEMPRE; nada de dejar el dato fresco
+        // atrapado en "pendiente" tras el banner).
         console.log('💾 Aplicando y persistiendo productos...');
         setProducts(productsToSave);
         setSuggestedProducts(suggestedToSave);
@@ -206,7 +209,7 @@ export const ProductsProvider = ({ children }) => {
       const currentHash = JSON.stringify(products);
       const newHash = JSON.stringify(newProducts);
 
-      if (forceApply || isEditorMode || currentHash === '[]' || currentHash === newHash) {
+      if (CONFIG.DATA_SOURCE === 'supabase' || forceApply || isEditorMode || currentHash === '[]' || currentHash === newHash) {
         setProducts(newProducts);
         setSuggestedProducts(mappedSuggested);
         await Promise.all([
@@ -238,6 +241,11 @@ export const ProductsProvider = ({ children }) => {
       return next;
     });
   };
+
+  // Registro para el realtime de DataSyncProvider (padre en el árbol):
+  // al llegar un cambio de productos en Supabase, este handler refresca
+  // el catálogo con aplicación forzada (sin banner intermedio).
+  useEffect(() => registerProductsRefreshHandler(() => checkForUpdates(true)), []);
 
   // Función para aplicar los cambios manualmente (desde el banner de UI)
   const applyUpdates = async () => {
@@ -691,19 +699,21 @@ export const DataSyncProvider = ({ children }) => {
         // El refresco es global (invalida cache + sync), sin importar
         // que tabla haya cambiado, para que ningun dato quede atrapado.
         .on('postgres_changes', { event: '*', schema: 'public', table: 'productos' }, () => {
-          try { invalidateWholeDataCache(); checkForUpdates(true).catch(() => {}); } catch (e) {}
+          // ProductsProvider (hijo) es dueño del catálogo: se dispara
+          // vía el puente registrado, no una función de este ámbito.
+          try { invalidateWholeDataCache(); triggerProductsRefresh().catch(() => {}); } catch (e) {}
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'almacen' }, () => {
-          try { invalidateWholeDataCache(); checkForUpdates(true).catch(() => {}); } catch (e) {}
+          try { invalidateWholeDataCache(); triggerProductsRefresh().catch(() => {}); syncAllData(); } catch (e) {}
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'recetas' }, () => {
-          try { invalidateWholeDataCache(); checkForUpdates(true).catch(() => {}); } catch (e) {}
+          try { invalidateWholeDataCache(); triggerProductsRefresh().catch(() => {}); } catch (e) {}
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'usuarios' }, () => {
-          try { invalidateWholeDataCache(); checkForUpdates(true).catch(() => {}); } catch (e) {}
+          try { invalidateWholeDataCache(); syncAllData(); } catch (e) {}
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'tratos' }, () => {
-          try { invalidateWholeDataCache(); checkForUpdates(true).catch(() => {}); } catch (e) {}
+          try { invalidateWholeDataCache(); triggerProductsRefresh().catch(() => {}); syncAllData(); } catch (e) {}
         })
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'pedidos' }, (payload) => {
           try {

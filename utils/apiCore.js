@@ -172,6 +172,7 @@ const SUPABASE_CORE_TABLES = {
   'recetas': 'recetas',
   'usuarios': 'usuarios',
   'productos': 'productos',
+  'ajustesinventario': 'ajustes_inventario',
   // Archivo de tratos: primario en Supabase (el rider lo lee de ahi);
   // sin esta entrada todo UPSERT caia a GAS sin aplicar y el trato
   // jamas cambiaba de estado en la tabla real.
@@ -608,9 +609,10 @@ const fetchAndPersistData = async () => {
             .then((gasData) => {
               if (gasData && typeof gasData === 'object' && apiCache.allData?.data) {
                 const merged = { ...gasData };
-                // Supabase manda; Google solo completa los campos que
-                // aun no son columna en Supabase (sin resurrectar
-                // filas borradas: la existencia la decide Supabase).
+                // Supabase manda TAMBIEN en el refresco de fondo:
+                // Google solo completa campos que aun no son columna
+                // en Supabase. Antes gasData era la base y su precio
+                // viejo (150) tapaba el fresco (250).
                 Object.entries(keyMap).forEach(([t, k]) => { if (Array.isArray(data[k])) merged[k] = mergeCoreRows(gasData[k], data[k], t); });
                 apiCache.allData = { data: merged, timestamp: Date.now() };
                 AsyncStorage.setItem(PERSIST_CACHE_KEY, JSON.stringify(merged)).catch(() => {});

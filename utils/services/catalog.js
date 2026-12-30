@@ -82,6 +82,8 @@ export const fetchProducts = async (returnCacheImmediately = false, forceRefresh
         return restored;
       }
     }
+    // NUNCA Firestore por encima de datos del servidor: si hay
+    // catalogo (aunque sea corto), manda el servidor.
 
     if (!returnCacheImmediately && combined.length > 0 && contentChanged) {
       console.log(`[🔥 BACKUP FULL] Catálogo cambió (${previousCount} → ${combined.length}). Respaldando ${combined.length} productos...`);
