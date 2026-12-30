@@ -570,19 +570,28 @@ const InventoryScreen = ({ navigation }) => {
         }
       }
 
-      // 2) Compra recibida: suma sobre la base ya contada/ajustada.
+      // 2) Compra recibida. Sin conteo: cálculo idéntico al histórico
+      // (stockActual + cantidad), para no cambiar nada en ese flujo.
+      // Con conteo: suma sobre la base ya ajustada a lo físico.
       const addedQty = parseFloat(restockData.cantidad);
       const newPrice = parseFloat(restockData.precio);
       const medBase = parseFloat(selectedItem.unidadesPorEmpaque) || 1;
       const porcBase = parseFloat(selectedItem.porcionesPorUnidad) || 1;
-      const basePorciones = conteo !== null ? systemPorcionesBase : (selectedItem.cantidadPorciones || 0);
-      const payload = {
-        'cant. en almacen': Math.floor(basePorciones / porcBase / medBase) + addedQty,
-        'cant. entrada': (selectedItem.entradas || 0) + addedQty,
-        'Coste unitario': newPrice,
-        'cant. de und.': Math.floor(basePorciones / porcBase || 0) + addedQty * medBase,
-        'cant. porcion': basePorciones + addedQty * medBase * porcBase,
-      };
+      const payload = conteo !== null
+        ? {
+            'cant. en almacen': Math.floor(systemPorcionesBase / porcBase / medBase) + addedQty,
+            'cant. entrada': (selectedItem.entradas || 0) + addedQty,
+            'Coste unitario': newPrice,
+            'cant. de und.': Math.floor(systemPorcionesBase / porcBase) + addedQty * medBase,
+            'cant. porcion': systemPorcionesBase + addedQty * medBase * porcBase,
+          }
+        : {
+            'cant. en almacen': selectedItem.stockActual + addedQty,
+            'cant. entrada': (selectedItem.entradas || 0) + addedQty,
+            'Coste unitario': newPrice,
+            'cant. de und.': (selectedItem.cantidadUnidades || 0) + addedQty * medBase,
+            'cant. porcion': (selectedItem.cantidadPorciones || 0) + addedQty * medBase * porcBase,
+          };
       const result = await updateAlmacenItem(selectedItem.id, payload);
       if (result.success) {
         setConteoFisico('');
