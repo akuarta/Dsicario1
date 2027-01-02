@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, Platform, KeyboardAvoidingView, ActivityIndicator, BackHandler, ToastAndroid } from 'react-native';
+import { View, Platform, KeyboardAvoidingView, ActivityIndicator, BackHandler } from 'react-native';
 import { NavigationContainer, DefaultTheme, DarkTheme, useNavigation } from '@react-navigation/native';
 import { navigationRef } from '../utils/navigationRef';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -13,8 +13,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { useUser } from '../contexts/UserContext';
 import { ProductsContext, useCart } from '../contexts/AppContext';
 import { markHomeReady, whenHomeReady } from '../utils/apiCore';
-import { showAlert } from '../utils/showAlert';
 import { drawerNavRef } from '../utils/drawerNav';
+import { decideBackAction } from '../utils/backGuard';
 import { useBackOpensDrawer } from '../hooks/useBackOpensDrawer';
 
 import InicioStack from './InicioStack';
@@ -369,32 +369,42 @@ const DrawerNavigator = () => {
       // propietario (abrir drawer), no el pop del stack interno.
       if (leaf && leaf !== 'InicioTab') stackCanPop = false;
       const isDrawerOpen = drawerState.status === 'open' || drawerState.open === true || !!__drawerOpenMark;
+      const decision = decideBackAction({
+        leaf,
+        stackCanPop,
+        drawerOpen: isDrawerOpen,
+        now: Date.now(),
+        lastExitPress,
+      });
       // El Drawer esta anidado bajo la ruta raiz: despachar con target
       // explicito o la accion no lo alcanza y no abre/cierra nada.
       // OJO: el target es la KEY DEL NAVEGADOR drawer, no de la ruta.
       const drawerKey = drawerState.key;
-      if (isDrawerOpen) {
+      if (decision.action === 'close-drawer') {
         __drawerOpenMark = false;
         if (drawerNavRef.current?.closeDrawer) drawerNavRef.current.closeDrawer();
         else nav.dispatch({ ...DrawerActions.closeDrawer(), target: drawerKey });
         if (leaf !== 'InicioTab') nav.navigate('MainTabs', { screen: 'InicioTab' });
+        if (decision.armExit) lastExitPress = Date.now();
         return 'handled';
       }
-      if (stackCanPop) return 'default';
-      if (leaf !== 'InicioTab') {
+      if (decision.action === 'default') return 'default';
+      if (decision.action === 'open-drawer') {
         __drawerOpenMark = true;
         if (drawerNavRef.current?.openDrawer) drawerNavRef.current.openDrawer();
         else nav.dispatch({ ...DrawerActions.openDrawer(), target: drawerKey });
         return 'handled';
       }
-      const now = Date.now();
-      if (now - lastExitPress < 2000) return 'exit';
-      lastExitPress = now;
-      if (Platform.OS === 'web') showAlert('DSicario', 'Presiona otra vez para salir');
-      else ToastAndroid.show('Presiona otra vez para salir', ToastAndroid.SHORT);
-      return 'handled';
+      return 'exit';
     };
-    if (Platform.OS === 'web') return undefined;
+    if (Platform.OS === 'web') {
+      const onPop = () => {
+        const act = decide();
+        if (act === 'exit') window.close();
+      };
+      window.addEventListener('popstate', onPop);
+      return () => window.removeEventListener('popstate', onPop);
+    }
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       const act = decide();
       if (act === 'exit') {

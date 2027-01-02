@@ -1,5 +1,6 @@
 import { CONFIG } from '../../constants/Config';
 import { apiCache, API_TTL_MS, gasPost, fetchWholeData, resolveSheetData, getRobustProp, getNextId } from '../apiCore';
+import { collapsePresenceKeys, normPresenceKey, pickPresenceValue } from '../presence';
 
 /**
  * Agrega un cliente a la lista negra
@@ -31,10 +32,13 @@ export const blacklistUser = async (emailOrId) => {
 // Sin duplicados por correo (la hoja acumula una fila por cada guardado
 // de sesion): se conserva la mejor fila (rol staff, en linea, activa, con ID).
 const dedupeUsuarios = (rows) => {
+  const norm = (u) => collapsePresenceKeys(u);
   const score = (u) => {
     const r = String(getRobustProp(u, 'UserType') || getRobustProp(u, 'Rol') || '').toLowerCase();
     const staff = ['admin', 'owner', 'administrador', 'cocina', 'cosina', 'cocinero', 'mesero', 'delivery', 'repartidor', 'rider'].some((k) => r.includes(k)) ? 3 : 0;
-    const online = ['true', 'si', 'sí', '1'].includes(String(getRobustProp(u, 'Online?') || '').toLowerCase().trim()) ? 2 : 0;
+    const lastSeen = Date.parse(String(pickPresenceValue(u, 'ultima_conexion') || ''));
+    const online = ['true', 'si', 'sí', '1'].includes(String(pickPresenceValue(u, 'online') ?? '').toLowerCase().trim())
+      && Number.isFinite(lastSeen) ? 2 : 0;
     const activo = ['true', 'si', 'sí', '1'].includes(String(getRobustProp(u, 'activo?') || getRobustProp(u, 'Activo?') || '').toLowerCase().trim()) ? 1 : 0;
     const conId = getRobustProp(u, 'ID_User') ? 1 : 0;
     return staff + online + activo + conId;
@@ -46,18 +50,20 @@ const dedupeUsuarios = (rows) => {
     const key = email || id || String(getRobustProp(u, 'NombreUser') || '').trim().toLowerCase();
     if (!key) continue;
     const prev = byKey.get(key);
-    if (!prev || score(u) > score(prev)) byKey.set(key, u);
+    if (!prev || score(u) > score(prev)) byKey.set(key, norm(u));
   }
   return Array.from(byKey.values());
 };
 
-export const fetchAllUsers = async () => {
+export const fetchAllUsers = async (force = false) => {
   try {
     const now = Date.now();
-    if (apiCache.users.data.length > 0 && (now - apiCache.users.timestamp) < API_TTL_MS) {
+    // force=true (OwnerHome en vivo) salta el TTL de 45s para que los
+    // latidos de OTROS empleados aparezcan en el siguiente ciclo de 15s.
+    if (!force && apiCache.users.data.length > 0 && (now - apiCache.users.timestamp) < API_TTL_MS) {
       return apiCache.users.data;
     }
-    const data = await fetchWholeData(false, false);
+    const data = await fetchWholeData(force, false);
     if (data) {
       const result = dedupeUsuarios(resolveSheetData(data, 'Usuarios'));
       if (result.length > 0) {
@@ -160,6 +166,7 @@ export const setUserOnlineStatus = async (correctUserId, isOnline, email = null,
 
   const identity = presenceIdentity(correctUserId, email);
   if (!identity.emailNorm && !identity.id) return { success: false };
+  const stamp = new Date().toISOString();
   
   try {
     // El latido es de cualquier persona (no solo riders). Se actualiza
@@ -172,7 +179,9 @@ export const setUserOnlineStatus = async (correctUserId, isOnline, email = null,
       idField: identity.emailNorm ? "EmailUser" : "ID_User",
       data: {
         'Online?': isOnline ? 'TRUE' : 'FALSE',
-        'Ultima_Conexion': new Date().toISOString()
+        'online': isOnline ? 'TRUE' : 'FALSE',
+        'Ultima_Conexion': stamp,
+        'ultima_conexion': stamp
       }
     };
 

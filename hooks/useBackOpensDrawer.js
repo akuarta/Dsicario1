@@ -18,11 +18,13 @@ import { Platform } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { drawerNavRef } from '../utils/drawerNav';
 import { navigationRef } from '../utils/navigationRef';
+import { decideBackAction } from '../utils/backGuard';
 
 export function useBackOpensDrawer() {
   const navigation = useNavigation();
   const suppressRef = useRef(false);
   const lastHandledRef = useRef(0);
+  const lastExitPressRef = useRef(0);
 
   // La navegación del propio Drawer se registra en ProfileDrawerContent
   // (utils/drawerNav). Aquí solo decidimos: abrir con ella si existe.
@@ -57,11 +59,22 @@ export function useBackOpensDrawer() {
         const now = Date.now();
         if (now - lastHandledRef.current < 300) return;
         lastHandledRef.current = now;
+        const decision = decideBackAction({
+          leaf: 'InicioTab',
+          now,
+          lastExitPress: lastExitPressRef.current,
+        });
         suppressRef.current = true;
         e.stopPropagation?.();
         try { window.history.forward(); } catch (err) {}
         // Reponer la centinela para el próximo atrás.
         try { window.history.pushState(sentinel, '', window.location.href); } catch (err) {}
+        if (decision.action === 'exit') {
+          lastExitPressRef.current = 0;
+          window.close();
+          return;
+        }
+        if (decision.armExit) lastExitPressRef.current = now;
         openDrawer();
       };
 

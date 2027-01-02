@@ -1,4 +1,5 @@
 import { CONFIG } from '../constants/Config';
+import { collapsePresenceKeys, normPresenceKey } from './presence';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import { createClient } from '@supabase/supabase-js';
@@ -30,6 +31,9 @@ let wholeDataInvalidated = false;
 export const invalidateWholeDataCache = () => {
   wholeDataInvalidated = true;
   if (apiCache.allData) apiCache.allData.timestamp = 0;
+  // Presencia (Online?/Ultima_Conexion): un latido o un cambio en
+  // usuarios debe verse al instante, no esperar los 45s de cache.
+  if (apiCache.users) apiCache.users.timestamp = 0;
 };
 
 // Senal "Inicio ya monto": la pantalla de carga (overlay) no se retira
@@ -418,7 +422,7 @@ const CORE_ID_FIELDS = {
   almacen: ['idmp', 'IDmp'],
   recetas: ['idrecetas', 'IDRecetas'],
 };
-const normRowKey = (k) => String(k).toLowerCase().replace(/[_\s]/g, '');
+const normRowKey = normPresenceKey;
 const mergeCoreRows = (prevRows, newRows, tableKey) => {
   const fields = CORE_ID_FIELDS[String(tableKey || '').toLowerCase()];
   if (!fields || !Array.isArray(newRows)) return newRows;
@@ -447,7 +451,7 @@ const mergeCoreRows = (prevRows, newRows, tableKey) => {
     for (const k of Object.keys(prev)) {
       if (!present.has(normRowKey(k))) merged[k] = prev[k];
     }
-    return merged;
+    return tableKey === 'usuarios' ? collapsePresenceKeys(merged) : merged;
   });
 };
 

@@ -13,6 +13,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
+import { isPresenceFresh } from '../utils/backGuard';
 import { useThemeMode } from '../contexts/ThemeContext';
 import { getThemeColors, spacing, shadows } from '../theme/theme';
 import { fetchAllUsers, fetchKitchenOrders, fetchAlmacen, saveUser, formatPrice } from '../utils/api';
@@ -147,7 +148,9 @@ const OwnerHomeScreen = ({ navigation }) => {
   const loadData = useCallback(async (silent = false) => {
     if (!silent) setRefreshing(true);
     try {
-      const [users, ords, alma, sols] = await Promise.all([fetchAllUsers(), fetchKitchenOrders(), fetchAlmacen(), fetchSheetRows('Solicitudes').catch(() => [])]);
+      // OwnerHome es la pantalla de monitoreo: forzamos usuarios para
+      // que la presencia (latidos de otros) no se quede en la cache 45s.
+      const [users, ords, alma, sols] = await Promise.all([fetchAllUsers(true), fetchKitchenOrders(), fetchAlmacen(), fetchSheetRows('Solicitudes').catch(() => [])]);
       setRawUsers(Array.isArray(users) ? users : []);
       setOrders(Array.isArray(ords) ? ords : []);
       setAlmacen(Array.isArray(alma) ? alma : []);
@@ -172,10 +175,15 @@ const OwnerHomeScreen = ({ navigation }) => {
     }, [isAdmin, loadData])
   );
 
+  // Presencia en vivo: el tick renueva la frescura del latido y recarga
+  // usuarios del servidor (realtime de `usuarios` ya invalida la cache).
   useEffect(() => {
-    const t = setInterval(() => setNowTick(Date.now()), 30000);
+    const t = setInterval(() => {
+      setNowTick(Date.now());
+      if (isAdmin) loadData(true);
+    }, 15000);
     return () => clearInterval(t);
-  }, []);
+  }, [isAdmin, loadData]);
 
   const employees = useMemo(() => {
     const formal = (orders || []).filter((o) => /^PED/i.test(String(o.ID_Pedido || o.id || '')));
@@ -194,13 +202,13 @@ const OwnerHomeScreen = ({ navigation }) => {
       const uid = normId(u.ID_User || u.ID_Usuario || u.id_user || u.id || '');
       const typeId = normId(u.ID_UserType || u.UserTypeId || u.id_usertype || '');
       const key = email || uid || `${normId(u.NombreUser || u.nombreuser || u.username || 'x')}|${kind}`;
-      const online = parseOnline(u['Online?'] ?? u.online ?? u.Online);
+      const online = parseOnline(u.online ?? u['Online?'] ?? u.Online);
       // TRES estados distintos:
       // En línea  = la app dio señal (latido) hace menos de TTL.
       // Disponible = switch PERSONAL del empleado.
       // Activo    = autorizado por el Owner.
-      const lastSeen = parseStamp(u['Ultima_Conexion'] ?? u.ultima_conexion ?? u['Última_Conexión']);
-      const enLinea = !!online && !!lastSeen && (nowTick - lastSeen.getTime()) >= -60000 && (nowTick - lastSeen.getTime()) <= ttlMin * 60000;
+      const lastSeen = parseStamp(u.ultima_conexion ?? u['Ultima_Conexion'] ?? u['Última_Conexión']);
+      const enLinea = isPresenceFresh(online, lastSeen?.getTime(), nowTick, ttlMin);
       const disponible = parseOnline(u['Disponible_Trabajo'] ?? u.disponible_trabajo);
       // Activo = autorizado por el Owner. Se usa la columna existente
       // `activo?` (la misma del switch en Gestión de Usuarios); si aún
@@ -368,9 +376,9 @@ const OwnerHomeScreen = ({ navigation }) => {
       const uid = normId(u.ID_User || u.ID_Usuario || u.id_user || u.id || '');
       const key = email || uid || normId(u.NombreUser || u.nombreuser || u.username || '');
       if (!key) continue;
-      const online = parseOnline(u['Online?'] ?? u.online ?? u.Online);
-      const lastSeenC = parseStamp(u['Ultima_Conexion'] ?? u.ultima_conexion ?? u['Última_Conexión']);
-      const enLinea = !!online && !!lastSeenC && (nowTick - lastSeenC.getTime()) >= -60000 && (nowTick - lastSeenC.getTime()) <= ttlMinC * 60000;
+      const online = parseOnline(u.online ?? u['Online?'] ?? u.Online);
+      const lastSeenC = parseStamp(u.ultima_conexion ?? u['Ultima_Conexion'] ?? u['Última_Conexión']);
+      const enLinea = isPresenceFresh(online, lastSeenC?.getTime(), nowTick, ttlMinC);
       const prev = clientByKey.get(key);
       if (prev) { prev.online = prev.online || online; prev.enLinea = prev.enLinea || enLinea; continue; }
       clientByKey.set(key, {

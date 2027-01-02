@@ -31,7 +31,7 @@ function loadSource(relPath) {
       // Solo se permite cargar services puros ya conocidos sin efectos.
       const resolved = path.resolve(path.dirname(abs), id);
       const withJs = resolved.endsWith('.js') ? resolved : `${resolved}.js`;
-      if (withJs === path.join(ROOT, 'utils/services/inventory.js')) return loadSource('utils/services/inventory.js');
+      if (['utils/services/inventory.js', 'utils/backGuard.js', 'utils/presence.js'].some((f) => withJs === path.join(ROOT, f))) return loadSource(withJs.slice(ROOT.length + 1));
       return stub();
     }
     // Paquetes reales (ej. @babel/runtime): dejar que Node los resuelva.
